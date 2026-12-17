@@ -4,7 +4,7 @@
  *   This project is licensed under the MIT License, see LICENSE
  */
 
-var utils = require('./utils');
+import utils = require('./utils');
 
 const functions = (() => {
     'use strict';
@@ -25,15 +25,15 @@ const functions = (() => {
      * @param {Object} args - Arguments
      * @returns {number} Total value of arguments
      */
-    function sum(args) {
+    function sum(args: number[] | undefined) {
         // undefined inputs always return undefined
         if (typeof args === 'undefined') {
             return undefined;
         }
 
         var total = 0;
-        args.forEach(function (num) {
-            total += num;
+        args.forEach(function (num: JsonataValue) {
+            total += num as number;
         });
         return total;
     }
@@ -43,7 +43,7 @@ const functions = (() => {
      * @param {Object} args - Arguments
      * @returns {number} Number of elements in the array
      */
-    function count(args) {
+    function count(args: JsonataValue[] | undefined) {
         // undefined inputs always return undefined
         if (typeof args === 'undefined') {
             return 0;
@@ -57,7 +57,7 @@ const functions = (() => {
      * @param {Object} args - Arguments
      * @returns {number} Max element in the array
      */
-    function max(args) {
+    function max(args: number[] | undefined) {
         // undefined inputs always return undefined
         if (typeof args === 'undefined' || args.length === 0) {
             return undefined;
@@ -71,7 +71,7 @@ const functions = (() => {
      * @param {Object} args - Arguments
      * @returns {number} Min element in the array
      */
-    function min(args) {
+    function min(args: number[] | undefined) {
         // undefined inputs always return undefined
         if (typeof args === 'undefined' || args.length === 0) {
             return undefined;
@@ -85,15 +85,15 @@ const functions = (() => {
      * @param {Object} args - Arguments
      * @returns {number} Average element in the array
      */
-    function average(args) {
+    function average(args: number[] | undefined) {
         // undefined inputs always return undefined
         if (typeof args === 'undefined' || args.length === 0) {
             return undefined;
         }
 
         var total = 0;
-        args.forEach(function (num) {
-            total += num;
+        args.forEach(function (num: JsonataValue) {
+            total += num as number;
         });
         return total / args.length;
     }
@@ -104,7 +104,7 @@ const functions = (() => {
      * @param {boolean} [prettify] - Pretty print the result
      * @returns {String} String from arguments
      */
-    function string(arg, prettify = false) {
+    function string(arg: JsonataValue | undefined,  prettify = false): string | undefined {
         // undefined inputs always return undefined
         if (typeof arg === 'undefined') {
             return undefined;
@@ -126,12 +126,13 @@ const functions = (() => {
             };
         } else {
             var space = prettify ? 2 : 0;
-            if(Array.isArray(arg) && arg.outerWrapper) {
+            var argAny: JsonataValue = arg;
+            if(Array.isArray(arg) && (argAny as JsonataSequence).outerWrapper) {
                 arg = arg[0];
             }
             str = JSON.stringify(arg, function (key, val) {
                 if (typeof val !== 'undefined' && val !== null && isNumeric(val)) {
-                    return val.toPrecision && !Number.isInteger(val) ? Number(val.toPrecision(15)) : val;
+                    return (val as unknown as { toPrecision?: unknown }).toPrecision && !Number.isInteger(val) ? Number((val as number).toPrecision(15)) : val;
                 }
                 return val && isFunction(val) ? '' : val;
             }, space);
@@ -146,7 +147,7 @@ const functions = (() => {
      * @param {Integer} [length] - Number of characters in substring
      * @returns {string|*} Substring
      */
-    function substring(str, start, length) {
+    function substring(str: string | undefined,  start: number | undefined,  length?: number | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -155,7 +156,7 @@ const functions = (() => {
         var strArray = stringToArray(str);
         var strLength = strArray.length;
 
-        if (strLength + start < 0) {
+        if (strLength + start! < 0) {
             start = 0;
         }
 
@@ -163,11 +164,11 @@ const functions = (() => {
             if (length <= 0) {
                 return '';
             }
-            var end = start >= 0 ? start + length : strLength + start + length;
-            return strArray.slice(start, end).join('');
+            var end = start! >= 0 ? start! + length : strLength + start! + length;
+            return strArray.slice(start!, end).join('');
         }
 
-        return strArray.slice(start).join('');
+        return strArray.slice(start!).join('');
     }
 
     /**
@@ -176,13 +177,13 @@ const functions = (() => {
      * @param {String} chars - Character to define substring boundary
      * @returns {*} Substring
      */
-    function substringBefore(str, chars) {
+    function substringBefore(str: string | undefined,  chars: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
         }
 
-        var pos = str.indexOf(chars);
+        var pos = str.indexOf(chars!);
         if (pos > -1) {
             return str.substr(0, pos);
         } else {
@@ -196,15 +197,15 @@ const functions = (() => {
      * @param {String} chars - Character to define substring boundary
      * @returns {*} Substring
      */
-    function substringAfter(str, chars) {
+    function substringAfter(str: string | undefined,  chars: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
         }
 
-        var pos = str.indexOf(chars);
+        var pos = str.indexOf(chars!);
         if (pos > -1) {
-            return str.substr(pos + chars.length);
+            return str.substr(pos + chars!.length);
         } else {
             return str;
         }
@@ -215,7 +216,7 @@ const functions = (() => {
      * @param {String} str - String to evaluate
      * @returns {string} Lowercase string
      */
-    function lowercase(str) {
+    function lowercase(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -229,7 +230,7 @@ const functions = (() => {
      * @param {String} str - String to evaluate
      * @returns {string} Uppercase string
      */
-    function uppercase(str) {
+    function uppercase(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -243,7 +244,7 @@ const functions = (() => {
      * @param {String} str - string
      * @returns {Number} The number of characters in the string
      */
-    function length(str) {
+    function length(str: string | undefined): number | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -257,7 +258,7 @@ const functions = (() => {
      * @param {string} str - string to be trimmed
      * @returns {string} - trimmed string
      */
-    function trim(str) {
+    function trim(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -283,23 +284,23 @@ const functions = (() => {
      * @param {string} [char] - the pad character(s); defaults to ' '
      * @returns {string} - padded string
      */
-    function pad(str, width, char) {
+    function pad(str: string | undefined,  width: number | undefined,  char?: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
         }
 
-        if (typeof char === 'undefined' || char.length === 0) {
+        if (typeof char === 'undefined' || char!.length === 0) {
             char = ' ';
         }
 
         var result;
-        width = Math.trunc(width);
-        var padLength = Math.abs(width) - length(str);
+        width = Math.trunc(width!);
+        var padLength = Math.abs(width) - length(str)!;
         if (padLength > 0) {
-            var padding = (new Array(padLength + 1)).join(char);
-            if (char.length > 1) {
-                padding = substring(padding, 0, padLength);
+            var padding: string = (new Array(padLength + 1)).join(char!);
+            if (char!.length > 1) {
+                padding = substring(padding, 0, padLength)!;
             }
             if (width > 0) {
                 result = str + padding;
@@ -312,6 +313,14 @@ const functions = (() => {
         return result;
     }
 
+    interface MatcherResult {
+        match: string;
+        start: number;
+        end: number | string;
+        groups: JsonataValue[];
+        next?: JsonataFunction;
+    }
+
     /**
      * Evaluate the matcher function against the str arg
      *
@@ -319,12 +328,12 @@ const functions = (() => {
      * @param {string} str - the string to match against
      * @returns {object} - structure that represents the match(es)
      */
-    async function evaluateMatcher(matcher, str) {
-        var result = matcher.apply(this, [str]); // eslint-disable-line no-useless-call
+    async function evaluateMatcher(this: FunctionFocus | void,  matcher?: JsonataFunction | undefined,  str?: string | undefined): Promise<JsonataValue> {
+        var result = matcher!.apply!(this as FunctionFocus, [str]); // eslint-disable-line no-useless-call
         if(isPromise(result)) {
             result = await result;
         }
-        if(result && !(typeof result.start === 'number' || result.end === 'number' || Array.isArray(result.groups) || isFunction(result.next))) {
+        if(result && !(typeof (result as unknown as MatcherResult).start === 'number' || (result as unknown as MatcherResult).end === 'number' || Array.isArray((result as unknown as MatcherResult).groups) || isFunction((result as unknown as MatcherResult).next))) {
             // the matcher function didn't return the correct structure
             throw {
                 code: "T1010",
@@ -340,7 +349,7 @@ const functions = (() => {
      * @param {String} token - substring or regex to find
      * @returns {Boolean} - true if str contains token
      */
-    async function contains(str, token) {
+    async function contains(str: string | undefined,  token: string | JsonataFunction | undefined): Promise<boolean | undefined> {
         // undefined inputs always return undefined
         if (typeof str === 'undefined' || typeof token === 'undefined') {
             return undefined;
@@ -365,14 +374,14 @@ const functions = (() => {
      * @param {Integer} [limit] - max number of matches to return
      * @returns {Array} The array of match objects
      */
-    async function match(str, regex, limit) {
+    async function match(this: FunctionFocus,  str: string | undefined,  regex: string | JsonataFunction | undefined,  limit?: number | undefined): Promise<JsonataValue> {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
         }
 
         // limit, if specified, must be a non-negative number
-        if (limit < 0) {
+        if (limit! < 0) {
             throw {
                 stack: (new Error()).stack,
                 value: limit,
@@ -381,19 +390,19 @@ const functions = (() => {
             };
         }
 
-        var result = this.createSequence();
+        var result = this.createSequence!();
 
         if (typeof limit === 'undefined' || limit > 0) {
             var count = 0;
-            var matches = await evaluateMatcher(regex, str);
+            var matches = await evaluateMatcher(regex as JsonataFunction, str);
             if (typeof matches !== 'undefined') {
                 while (typeof matches !== 'undefined' && (typeof limit === 'undefined' || count < limit)) {
                     result.push({
-                        match: matches.match,
-                        index: matches.start,
-                        groups: matches.groups
+                        match: (matches as unknown as MatcherResult).match,
+                        index: (matches as unknown as MatcherResult).start,
+                        groups: (matches as unknown as MatcherResult).groups
                     });
-                    matches = await evaluateMatcher(matches.next);
+                    matches = await evaluateMatcher((matches as unknown as MatcherResult).next);
                     count++;
                 }
             }
@@ -410,7 +419,7 @@ const functions = (() => {
      * @param {Integer} [limit] - max number of matches to return
      * @returns {Array} The array of match objects
      */
-    async function replace(str, pattern, replacement, limit) {
+    async function replace(this: FunctionFocus,  str: string | undefined,  pattern: string | JsonataFunction | undefined,  replacement: string | JsonataFunction | undefined,  limit?: number | undefined): Promise<string | undefined> {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -429,7 +438,7 @@ const functions = (() => {
         }
 
         // limit, if specified, must be a non-negative number
-        if (limit < 0) {
+        if (limit! < 0) {
             throw {
                 code: "D3011",
                 stack: (new Error()).stack,
@@ -440,7 +449,7 @@ const functions = (() => {
 
         var replacer;
         if (typeof replacement === 'string') {
-            replacer = function (regexMatch) {
+            replacer = function (regexMatch: JsonataValue): string {
                 var substitute = '';
                 // scan forward, copying the replacement text into the substitute string
                 // and replace any occurrence of $n with the values matched by the regex
@@ -455,24 +464,24 @@ const functions = (() => {
                         substitute += '$';
                         position++;
                     } else if (dollarVal === '0') {
-                        substitute += regexMatch.match;
+                        substitute += (regexMatch as unknown as MatcherResult).match;
                         position++;
                     } else {
                         var maxDigits;
-                        if (regexMatch.groups.length === 0) {
+                        if ((regexMatch as unknown as MatcherResult).groups.length === 0) {
                             // no sub-matches; any $ followed by a digit will be replaced by an empty string
                             maxDigits = 1;
                         } else {
                             // max number of digits to parse following the $
-                            maxDigits = Math.floor(Math.log(regexMatch.groups.length) * Math.LOG10E) + 1;
+                            maxDigits = Math.floor(Math.log((regexMatch as unknown as MatcherResult).groups.length) * Math.LOG10E) + 1;
                         }
                         index = parseInt(replacement.substring(position, position + maxDigits), 10);
-                        if (maxDigits > 1 && index > regexMatch.groups.length) {
+                        if (maxDigits > 1 && index > (regexMatch as unknown as MatcherResult).groups.length) {
                             index = parseInt(replacement.substring(position, position + maxDigits - 1), 10);
                         }
                         if (!isNaN(index)) {
-                            if (regexMatch.groups.length > 0) {
-                                var submatch = regexMatch.groups[index - 1];
+                            if ((regexMatch as unknown as MatcherResult).groups.length > 0) {
+                                var submatch = (regexMatch as unknown as MatcherResult).groups[index - 1];
                                 if (typeof submatch !== 'undefined') {
                                     substitute += submatch;
                                 }
@@ -511,8 +520,8 @@ const functions = (() => {
                 var matches = await evaluateMatcher(pattern, str);
                 if (typeof matches !== 'undefined') {
                     while (typeof matches !== 'undefined' && (typeof limit === 'undefined' || count < limit)) {
-                        result += str.substring(position, matches.start);
-                        var replacedWith = replacer.apply(self, [matches]);
+                        result += str.substring(position, (matches as unknown as MatcherResult).start);
+                        var replacedWith = (replacer as { apply(thisArg: FunctionFocus, args: JsonataValue[]): JsonataValue }).apply(self, [matches]);
                         if (isPromise(replacedWith)) {
                             replacedWith = await replacedWith;
                         }
@@ -527,9 +536,9 @@ const functions = (() => {
                                 value: replacedWith
                             };
                         }
-                        position = matches.start + matches.match.length;
+                        position = (matches as unknown as MatcherResult).start + (matches as unknown as MatcherResult).match.length;
                         count++;
-                        matches = await evaluateMatcher(matches.next);
+                        matches = await evaluateMatcher((matches as unknown as MatcherResult).next);
                     }
                     result += str.substring(position);
                 } else {
@@ -548,7 +557,7 @@ const functions = (() => {
      * @param {String} str - string
      * @returns {String} Base 64 encoding of the binary data
      */
-    function base64encode(str) {
+    function base64encode(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -557,11 +566,11 @@ const functions = (() => {
 
         var btoa = typeof window !== 'undefined' ?
             /* istanbul ignore next */ window.btoa :
-            function (str) {
+            function (str: JsonataValue) {
                 // Simply doing `new Buffer` at this point causes Browserify to pull
                 // in the entire Buffer browser library, which is large and unnecessary.
                 // Using `global.Buffer` defeats this.
-                return new global.Buffer.from(str, 'binary').toString('base64'); // eslint-disable-line new-cap
+                return new global.Buffer.from(str as string, 'binary').toString('base64'); // eslint-disable-line new-cap
             };
         return btoa(str);
     }
@@ -571,7 +580,7 @@ const functions = (() => {
      * @param {String} str - string
      * @returns {String} Base 64 encoding of the binary data
      */
-    function base64decode(str) {
+    function base64decode(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -579,11 +588,11 @@ const functions = (() => {
         // Use btoa in a browser, or Buffer in Node.js
         var atob = typeof window !== 'undefined' ?
             /* istanbul ignore next */ window.atob :
-            function (str) {
+            function (str: JsonataValue) {
                 // Simply doing `new Buffer` at this point causes Browserify to pull
                 // in the entire Buffer browser library, which is large and unnecessary.
                 // Using `global.Buffer` defeats this.
-                return new global.Buffer.from(str, 'base64').toString('binary'); // eslint-disable-line new-cap
+                return new global.Buffer.from(str as string, 'base64').toString('binary'); // eslint-disable-line new-cap
             };
         return atob(str);
     }
@@ -593,7 +602,7 @@ const functions = (() => {
      * @param {String} str - String to encode
      * @returns {string} Encoded string
      */
-    function encodeUrlComponent(str) {
+    function encodeUrlComponent(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -619,7 +628,7 @@ const functions = (() => {
      * @param {String} str - String to encode
      * @returns {string} Encoded string
      */
-    function encodeUrl(str) {
+    function encodeUrl(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -645,7 +654,7 @@ const functions = (() => {
      * @param {String} str - String to decode
      * @returns {string} Decoded string
      */
-    function decodeUrlComponent(str) {
+    function decodeUrlComponent(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -671,7 +680,7 @@ const functions = (() => {
      * @param {String} str - String to decode
      * @returns {string} Decoded string
      */
-    function decodeUrl(str) {
+    function decodeUrl(str: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
@@ -699,14 +708,14 @@ const functions = (() => {
      * @param {Integer} [limit] - max number of substrings
      * @returns {Array} The array of string
      */
-    async function split(str, separator, limit) {
+    async function split(str: string | undefined,  separator: string | JsonataFunction | undefined,  limit?: number | undefined): Promise<string[] | undefined> {
         // undefined inputs always return undefined
         if (typeof str === 'undefined') {
             return undefined;
         }
 
         // limit, if specified, must be a non-negative number
-        if (limit < 0) {
+        if (limit! < 0) {
             throw {
                 code: "D3020",
                 stack: (new Error()).stack,
@@ -715,7 +724,7 @@ const functions = (() => {
             };
         }
 
-        var result = [];
+        var result: JsonataValue[] = [];
 
         if (typeof limit === 'undefined' || limit > 0) {
             if (typeof separator === 'string') {
@@ -726,9 +735,9 @@ const functions = (() => {
                 if (typeof matches !== 'undefined') {
                     var start = 0;
                     while (typeof matches !== 'undefined' && (typeof limit === 'undefined' || count < limit)) {
-                        result.push(str.substring(start, matches.start));
-                        start = matches.end;
-                        matches = await evaluateMatcher(matches.next);
+                        result.push(str.substring(start, (matches as unknown as MatcherResult).start));
+                        start = (matches as unknown as MatcherResult).end as number;
+                        matches = await evaluateMatcher((matches as unknown as MatcherResult).next);
                         count++;
                     }
                     if (typeof limit === 'undefined' || count < limit) {
@@ -740,7 +749,7 @@ const functions = (() => {
             }
         }
 
-        return result;
+        return result as string[];
     }
 
     /**
@@ -749,7 +758,7 @@ const functions = (() => {
      * @param {String} [separator] - the token that splits the string
      * @returns {String} The concatenated string
      */
-    function join(strs, separator) {
+    function join(strs: string[] | undefined,  separator?: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof strs === 'undefined') {
             return undefined;
@@ -770,7 +779,45 @@ const functions = (() => {
      * @param {Object} [options] - override locale defaults
      * @returns {String} The formatted string
      */
-    function formatNumber(value, picture, options) {
+    interface NumberFormatProperties {
+        'decimal-separator': string;
+        'exponent-separator': string;
+        'grouping-separator': string;
+        'per-mille': string;
+        'minus-sign': string;
+        percent: string;
+        digit: string;
+        'zero-digit': string;
+        'pattern-separator': string;
+        [key: string]: string;
+    }
+
+    interface NumberPictureParts {
+        prefix: string;
+        suffix: string;
+        activePart: string;
+        mantissaPart: string;
+        exponentPart: string | undefined;
+        integerPart: string;
+        fractionalPart: string;
+        subpicture: string;
+    }
+
+    interface AnalysedNumberFormat {
+        integerPartGroupingPositions: number[];
+        regularGrouping: number;
+        minimumIntegerPartSize: number;
+        scalingFactor: number;
+        prefix: string;
+        fractionalPartGroupingPositions: number[];
+        minimumFactionalPartSize: number;
+        maximumFactionalPartSize: number;
+        minimumExponentSize: number;
+        suffix: string;
+        picture: string;
+    }
+
+    function formatNumber(value: number | undefined,  picture: string | undefined,  options?: JsonataObject | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof value === 'undefined') {
             return undefined;
@@ -791,14 +838,14 @@ const functions = (() => {
         };
 
         // if `options` is specified, then its entries override defaults
-        var properties = defaults;
+        var properties: NumberFormatProperties = defaults;
         if (typeof options !== 'undefined') {
             utils.keys(options).forEach(function (key) {
-                properties[key] = options[key];
+                properties[key] = options[key] as string;
             });
         }
 
-        var decimalDigitFamily = [];
+        var decimalDigitFamily: string[] = [];
         var zeroCharCode = properties['zero-digit'].charCodeAt(0);
         for (var ii = zeroCharCode; ii < zeroCharCode + 10; ii++) {
             decimalDigitFamily.push(String.fromCharCode(ii));
@@ -806,7 +853,7 @@ const functions = (() => {
 
         var activeChars = decimalDigitFamily.concat([properties['decimal-separator'], properties['exponent-separator'], properties['grouping-separator'], properties.digit, properties['pattern-separator']]);
 
-        var subPictures = picture.split(properties['pattern-separator']);
+        var subPictures = picture!.split(properties['pattern-separator']);
 
         if (subPictures.length > 2) {
             throw {
@@ -815,7 +862,7 @@ const functions = (() => {
             };
         }
 
-        var splitParts = function (subpicture) {
+        var splitParts = function (subpicture: string): NumberPictureParts {
             var prefix = (function () {
                 var ch;
                 for (var ii = 0; ii < subpicture.length; ii++) {
@@ -867,8 +914,8 @@ const functions = (() => {
         };
 
         // validate the picture string, F&O 4.7.3
-        var validate = function (parts) {
-            var error;
+        var validate = function (parts: NumberPictureParts): void {
+            var error: string | undefined;
             var ii;
             var subpicture = parts.subpicture;
             var decimalPos = subpicture.indexOf(properties['decimal-separator']);
@@ -895,7 +942,7 @@ const functions = (() => {
             if (!valid) {
                 error = 'D3085';
             }
-            var charTypes = parts.activePart.split('').map(function (char) {
+            var charTypes = parts.activePart.split('').map(function (char: string) {
                 return activeChars.indexOf(char) === -1 ? 'p' : 'a';
             }).join('');
             if (charTypes.indexOf('p') !== -1) {
@@ -912,22 +959,22 @@ const functions = (() => {
                 error = 'D3089';
             }
             var optionalDigitPos = parts.integerPart.indexOf(properties.digit);
-            if (optionalDigitPos !== -1 && parts.integerPart.substring(0, optionalDigitPos).split('').filter(function (char) {
+            if (optionalDigitPos !== -1 && parts.integerPart.substring(0, optionalDigitPos).split('').filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) > -1;
             }).length > 0) {
                 error = 'D3090';
             }
             optionalDigitPos = parts.fractionalPart.lastIndexOf(properties.digit);
-            if (optionalDigitPos !== -1 && parts.fractionalPart.substring(optionalDigitPos).split('').filter(function (char) {
+            if (optionalDigitPos !== -1 && parts.fractionalPart.substring(optionalDigitPos).split('').filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) > -1;
             }).length > 0) {
                 error = 'D3091';
             }
             var exponentExists = (typeof parts.exponentPart === 'string');
-            if (exponentExists && parts.exponentPart.length > 0 && (subpicture.indexOf(properties.percent) !== -1 || subpicture.indexOf(properties['per-mille']) !== -1)) {
+            if (exponentExists && parts.exponentPart!.length > 0 && (subpicture.indexOf(properties.percent) !== -1 || subpicture.indexOf(properties['per-mille']) !== -1)) {
                 error = 'D3092';
             }
-            if (exponentExists && (parts.exponentPart.length === 0 || parts.exponentPart.split('').filter(function (char) {
+            if (exponentExists && (parts.exponentPart!.length === 0 || parts.exponentPart!.split('').filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) === -1;
             }).length > 0)) {
                 error = 'D3093';
@@ -941,12 +988,12 @@ const functions = (() => {
         };
 
         // analyse the picture string, F&O 4.7.4
-        var analyse = function (parts) {
-            var getGroupingPositions = function (part, toLeft) {
-                var positions = [];
+        var analyse = function (parts: NumberPictureParts): AnalysedNumberFormat {
+            var getGroupingPositions = function (part: string, toLeft?: boolean): number[] {
+                var positions: number[] = [];
                 var groupingPosition = part.indexOf(properties['grouping-separator']);
                 while (groupingPosition !== -1) {
-                    var charsToTheRight = (toLeft ? part.substring(0, groupingPosition) : part.substring(groupingPosition)).split('').filter(function (char) {
+                    var charsToTheRight = (toLeft ? part.substring(0, groupingPosition) : part.substring(groupingPosition)).split('').filter(function (char: string) {
                         return decimalDigitFamily.indexOf(char) !== -1 || char === properties.digit;
                     }).length;
                     positions.push(charsToTheRight);
@@ -955,12 +1002,12 @@ const functions = (() => {
                 return positions;
             };
             var integerPartGroupingPositions = getGroupingPositions(parts.integerPart);
-            var regular = function (indexes) {
+            var regular = function (indexes: number[]): number {
                 // are the grouping positions regular? i.e. same interval between each of them
                 if (indexes.length === 0) {
                     return 0;
                 }
-                var gcd = function (a, b) {
+                var gcd = function (a: number, b: number): number {
                     return b === 0 ? a : gcd(b, a % b);
                 };
                 // find the greatest common divisor of all the positions
@@ -977,16 +1024,16 @@ const functions = (() => {
             var regularGrouping = regular(integerPartGroupingPositions);
             var fractionalPartGroupingPositions = getGroupingPositions(parts.fractionalPart, true);
 
-            var minimumIntegerPartSize = parts.integerPart.split('').filter(function (char) {
+            var minimumIntegerPartSize = parts.integerPart.split('').filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) !== -1;
             }).length;
             var scalingFactor = minimumIntegerPartSize;
 
             var fractionalPartArray = parts.fractionalPart.split('');
-            var minimumFactionalPartSize = fractionalPartArray.filter(function (char) {
+            var minimumFactionalPartSize = fractionalPartArray.filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) !== -1;
             }).length;
-            var maximumFactionalPartSize = fractionalPartArray.filter(function (char) {
+            var maximumFactionalPartSize = fractionalPartArray.filter(function (char: string) {
                 return decimalDigitFamily.indexOf(char) !== -1 || char === properties.digit;
             }).length;
             var exponentPresent = typeof parts.exponentPart === 'string';
@@ -1006,7 +1053,7 @@ const functions = (() => {
             }
             var minimumExponentSize = 0;
             if (exponentPresent) {
-                minimumExponentSize = parts.exponentPart.split('').filter(function (char) {
+                minimumExponentSize = parts.exponentPart!.split('').filter(function (char: string) {
                     return decimalDigitFamily.indexOf(char) !== -1;
                 }).length;
             }
@@ -1029,7 +1076,7 @@ const functions = (() => {
         var parts = subPictures.map(splitParts);
         parts.forEach(validate);
 
-        var variables = parts.map(analyse);
+        var variables: AnalysedNumberFormat[] = parts.map(analyse);
 
         var minus_sign = properties['minus-sign'];
         var zero_digit = properties['zero-digit'];
@@ -1045,14 +1092,14 @@ const functions = (() => {
 
         // format the number
         // bullet 1: TODO: NaN - not sure we'd ever get this in JSON
-        var pic;
+        var pic: AnalysedNumberFormat;
         // bullet 2:
         if (value >= 0) {
             pic = variables[0];
         } else {
             pic = variables[1];
         }
-        var adjustedNumber;
+        var adjustedNumber: number;
         // bullet 3:
         if (pic.picture.indexOf(properties.percent) !== -1) {
             adjustedNumber = value * 100;
@@ -1064,7 +1111,7 @@ const functions = (() => {
         // bullet 4:
         // TODO: infinity - not sure we'd ever get this in JSON
         // bullet 5:
-        var mantissa, exponent;
+        var mantissa: number, exponent: number | undefined;
         if (pic.minimumExponentSize === 0) {
             mantissa = adjustedNumber;
         } else {
@@ -1093,7 +1140,7 @@ const functions = (() => {
         // bullet 6:
         var roundedNumber = round(mantissa, pic.maximumFactionalPartSize);
         // bullet 7:
-        var makeString = function (value, dp) {
+        var makeString = function (value: number, dp: number): string {
             var str = Math.abs(value).toFixed(dp);
             if (zero_digit !== '0') {
                 str = str.split('').map(function (digit) {
@@ -1106,7 +1153,7 @@ const functions = (() => {
             }
             return str;
         };
-        var stringValue = makeString(roundedNumber, pic.maximumFactionalPartSize);
+        var stringValue = makeString(roundedNumber!, pic.maximumFactionalPartSize);
         var decimalPos = stringValue.indexOf('.');
         if (decimalPos === -1) {
             stringValue = stringValue + decimal_separator;
@@ -1133,14 +1180,14 @@ const functions = (() => {
                 stringValue = [stringValue.slice(0, decimalPos - group * pic.regularGrouping), grouping_separator, stringValue.slice(decimalPos - group * pic.regularGrouping)].join('');
             }
         } else {
-            pic.integerPartGroupingPositions.forEach(function (pos) {
+            pic.integerPartGroupingPositions.forEach(function (pos: number) {
                 stringValue = [stringValue.slice(0, decimalPos - pos), grouping_separator, stringValue.slice(decimalPos - pos)].join('');
                 decimalPos++;
             });
         }
         // bullet 11:
         decimalPos = stringValue.indexOf(decimal_separator);
-        pic.fractionalPartGroupingPositions.forEach(function (pos) {
+        pic.fractionalPartGroupingPositions.forEach(function (pos: number) {
             stringValue = [stringValue.slice(0, pos + decimalPos + 1), grouping_separator, stringValue.slice(pos + decimalPos + 1)].join('');
         });
         // bullet 12:
@@ -1168,7 +1215,7 @@ const functions = (() => {
      * @param {number} [radix] - the number base; must be between 2 and 36. Defaults to 10
      * @returns {string} - the converted string
      */
-    function formatBase(value, radix) {
+    function formatBase(value: number | undefined,  radix?: number | undefined): string | undefined {
         // undefined inputs always return undefined
         if (typeof value === 'undefined') {
             return undefined;
@@ -1182,7 +1229,7 @@ const functions = (() => {
             radix = round(radix);
         }
 
-        if (radix < 2 || radix > 36) {
+        if (radix! < 2 || radix! > 36) {
             throw {
                 code: 'D3100',
                 stack: (new Error()).stack,
@@ -1191,7 +1238,7 @@ const functions = (() => {
 
         }
 
-        var result = value.toString(radix);
+        var result = value!.toString(radix!);
 
         return result;
     }
@@ -1201,7 +1248,7 @@ const functions = (() => {
      * @param {Object} arg - Argument
      * @returns {Number} numeric value of argument
      */
-    function number(arg) {
+    function number(arg: number | string | boolean | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1238,7 +1285,7 @@ const functions = (() => {
      * @param {Number} arg - Argument
      * @returns {Number} absolute value of argument
      */
-    function abs(arg) {
+    function abs(arg: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1255,7 +1302,7 @@ const functions = (() => {
      * @param {Number} arg - Argument
      * @returns {Number} rounded integer
      */
-    function floor(arg) {
+    function floor(arg: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1272,7 +1319,7 @@ const functions = (() => {
      * @param {Number} arg - Argument
      * @returns {Number} rounded integer
      */
-    function ceil(arg) {
+    function ceil(arg: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1290,7 +1337,7 @@ const functions = (() => {
      * @param {Number} [precision] - number of decimal places
      * @returns {Number} rounded integer
      */
-    function round(arg, precision) {
+    function round(arg: number | undefined,  precision?: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1334,7 +1381,7 @@ const functions = (() => {
      * @param {Number} arg - Argument
      * @returns {Number} square root
      */
-    function sqrt(arg) {
+    function sqrt(arg: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1362,7 +1409,7 @@ const functions = (() => {
      * @param {Number} exp - the exponent
      * @returns {Number} rounded integer
      */
-    function power(arg, exp) {
+    function power(arg: number | undefined,  exp: number | undefined): number | undefined {
         var result;
 
         // undefined inputs always return undefined
@@ -1370,7 +1417,7 @@ const functions = (() => {
             return undefined;
         }
 
-        result = Math.pow(arg, exp);
+        result = Math.pow(arg, exp!);
 
         if (!isFinite(result)) {
             throw {
@@ -1398,7 +1445,7 @@ const functions = (() => {
      * @param {*} arg - Arguments
      * @returns {boolean} Boolean
      */
-    function boolean(arg) {
+    function boolean(arg: JsonataValue | undefined): boolean | undefined {
         // cast arg to its effective boolean value
         // boolean: unchanged
         // string: zero-length -> false; otherwise -> true
@@ -1416,9 +1463,9 @@ const functions = (() => {
         var result = false;
         if (Array.isArray(arg)) {
             if (arg.length === 1) {
-                result = boolean(arg[0]);
+                result = boolean(arg[0])!;
             } else if (arg.length > 1) {
-                var trues = arg.filter(function (val) {
+                var trues: JsonataValue = arg.filter(function (val) {
                     return boolean(val);
                 });
                 result = trues.length > 0;
@@ -1446,7 +1493,7 @@ const functions = (() => {
      * @param {*} arg - argument
      * @returns {boolean} - NOT arg
      */
-    function not(arg) {
+    function not(arg: JsonataValue | undefined): boolean | undefined {
         // undefined inputs always return undefined
         if (typeof arg === 'undefined') {
             return undefined;
@@ -1464,10 +1511,10 @@ const functions = (() => {
      * @param {*} arg3 - the third (optional) arg - the whole structure (array or object)
      * @returns {*[]} the argument list
      */
-    function hofFuncArgs(func, arg1, arg2, arg3) {
+    function hofFuncArgs(func: JsonataFunction | undefined,  arg1: JsonataValue | undefined,  arg2?: JsonataValue | undefined,  arg3?: JsonataValue | undefined): JsonataValue[] {
         var func_args = [arg1]; // the first arg (the value) is required
         // the other two are optional - only supply it if the function can take it
-        var length = getFunctionArity(func);
+        var length = getFunctionArity(func!);
         if (length >= 2) {
             func_args.push(arg2);
         }
@@ -1483,18 +1530,18 @@ const functions = (() => {
      * @param {Function} func - function to apply
      * @returns {Array} Map array
      */
-    async function map(arr, func) {
+    async function map(this: FunctionFocus,  arr: JsonataValue[] | undefined,  func: JsonataFunction | undefined): Promise<JsonataValue[] | undefined> {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
         }
 
-        var result = this.createSequence();
+        var result = this.createSequence!();
         // do the map - iterate over the arrays, and invoke func
         for (var i = 0; i < arr.length; i++) {
             var func_args = hofFuncArgs(func, arr[i], i, arr);
             // invoke func
-            var res = await func.apply(this, func_args);
+            var res = await func!.apply!(this, func_args);
             if (typeof res !== 'undefined') {
                 result.push(res);
             }
@@ -1509,19 +1556,19 @@ const functions = (() => {
      * @param {Function} func - predicate function
      * @returns {Array} Map array
      */
-    async function filter(arr, func) {
+    async function filter(this: FunctionFocus,  arr: JsonataValue[] | undefined,  func: JsonataFunction | undefined): Promise<JsonataValue[] | undefined> {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
         }
 
-        var result = this.createSequence();
+        var result = this.createSequence!();
 
         for (var i = 0; i < arr.length; i++) {
             var entry = arr[i];
             var func_args = hofFuncArgs(func, entry, i, arr);
             // invoke func
-            var res = await func.apply(this, func_args);
+            var res = await func!.apply!(this, func_args);
             if (boolean(res)) {
                 result.push(entry);
             }
@@ -1537,7 +1584,7 @@ const functions = (() => {
      * @param {Function} [func] - predicate function
      * @returns {*} Matching element
      */
-    async function single(arr, func) {
+    async function single(this: FunctionFocus,  arr: JsonataValue[] | undefined,  func: JsonataFunction | undefined): Promise<JsonataValue> {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
@@ -1552,8 +1599,8 @@ const functions = (() => {
             if (typeof func !== 'undefined') {
                 var func_args = hofFuncArgs(func, entry, i, arr);
                 // invoke func
-                var res = await func.apply(this, func_args);
-                positiveResult = boolean(res);
+                var res = await func!.apply!(this, func_args);
+                positiveResult = boolean(res)!;
             }
             if (positiveResult) {
                 if(!hasFoundMatch) {
@@ -1586,7 +1633,7 @@ const functions = (() => {
      */
     function zip() {
         // this can take a variable number of arguments
-        var result = [];
+        var result: JsonataValue[] = [];
         var args = Array.prototype.slice.call(arguments);
         // length of the shortest array
         var length = Math.min.apply(Math, args.map(function (arg) {
@@ -1611,7 +1658,7 @@ const functions = (() => {
      * @param {Object} init - Initial value
      * @returns {*} Result
      */
-    async function foldLeft(sequence, func, init) {
+    async function foldLeft(this: FunctionFocus,  sequence: JsonataValue[] | undefined,  func: JsonataFunction | undefined,  init?: JsonataValue | undefined): Promise<JsonataValue> {
         // undefined inputs always return undefined
         if (typeof sequence === 'undefined') {
             return undefined;
@@ -1619,7 +1666,7 @@ const functions = (() => {
 
         var result;
 
-        var arity = getFunctionArity(func);
+        var arity = getFunctionArity(func!);
         if (arity < 2) {
             throw {
                 stack: (new Error()).stack,
@@ -1638,14 +1685,14 @@ const functions = (() => {
         }
 
         while (index < sequence.length) {
-            var args = [result, sequence[index]];
+            var args: JsonataValue = [result, sequence[index]];
             if (arity >= 3) {
                 args.push(index);
             }
             if (arity >= 4) {
                 args.push(sequence);
             }
-            result = await func.apply(this, args);
+            result = await func!.apply!(this, args);
             index++;
         }
 
@@ -1657,23 +1704,23 @@ const functions = (() => {
      * @param {Object} arg - Object
      * @returns {Array} Array of keys
      */
-    function keys(arg) {
-        var result = this.createSequence();
+    function keys(this: FunctionFocus,  arg: JsonataValue | undefined): string[] {
+        var result = this.createSequence!();
 
         if (Array.isArray(arg)) {
             // merge the keys of all of the items in the array
             var merge = Object.create(null);
             for(var ii = 0; ii < arg.length; ii++) {
                 var allkeys = keys.call(this, arg[ii]);
-                allkeys.forEach(function (key) {
-                    merge[key] = true;
+                allkeys.forEach(function (this: FunctionFocus, key: JsonataValue) {
+                    merge[key as string] = true;
                 });
             }
             result = keys.call(this, merge);
         } else if (arg !== null && typeof arg === 'object' && !isFunction(arg)) {
             utils.keys(arg).forEach(key => result.push(key));
         }
-        return result;
+        return result as string[];
     }
 
     /**
@@ -1682,11 +1729,11 @@ const functions = (() => {
      * @param {String} key - Key in object
      * @returns {*} Value of key in object
      */
-    function lookup(input, key) {
+    function lookup(this: FunctionFocus,  input: JsonataValue | undefined,  key: string | undefined): JsonataValue {
         // lookup the 'name' item in the input
         var result;
         if (Array.isArray(input)) {
-            result = this.createSequence();
+            result = this.createSequence!();
             for(var ii = 0; ii < input.length; ii++) {
                 var res =  lookup.call(this, input[ii], key);
                 if (typeof res !== 'undefined') {
@@ -1697,8 +1744,8 @@ const functions = (() => {
                     }
                 }
             }
-        } else if (input !== null && typeof input === 'object' && Object.prototype.hasOwnProperty.call(input, key) && !isFunction(input)) {
-            result = input[key];
+        } else if (input !== null && typeof input === 'object' && Object.prototype.hasOwnProperty.call(input, key!) && !isFunction(input)) {
+            result = (input as JsonataObject)[key!];
         }
         return result;
     }
@@ -1709,7 +1756,7 @@ const functions = (() => {
      * @param {Array|Object} arg2 - Second argument
      * @returns {*} Appended arguments
      */
-    function append(arg1, arg2) {
+    function append(this: FunctionFocus,  arg1: JsonataValue | undefined,  arg2: JsonataValue | undefined): JsonataValue {
         // disregard undefined args
         if (typeof arg1 === 'undefined') {
             return arg2;
@@ -1719,13 +1766,13 @@ const functions = (() => {
         }
         // if either argument is not an array, make it so
         if (!Array.isArray(arg1)) {
-            arg1 = this.createSequence(arg1);
+            arg1 = this.createSequence!(arg1);
         }
         if (!Array.isArray(arg2)) {
             arg2 = [arg2];
         }
         const size = arg1.length + arg2.length;
-        if(this.options && size > this.options.sequence) {
+        if(this.options && size > (this.options!.sequence as number)) {
             throw {
                 code: "D2015",
                 stack: (new Error()).stack,
@@ -1741,7 +1788,7 @@ const functions = (() => {
      * @param {*} arg - argument
      * @returns {boolean} False if argument undefined, otherwise true
      */
-    function exists(arg) {
+    function exists(arg: JsonataValue | undefined): boolean {
         if (typeof arg === 'undefined') {
             return false;
         } else {
@@ -1754,22 +1801,22 @@ const functions = (() => {
      * @param {*} arg - the object to split
      * @returns {*} - the array
      */
-    function spread(arg) {
-        var result = this.createSequence();
+    function spread(this: FunctionFocus,  arg: JsonataValue | undefined): JsonataValue {
+        var result = this.createSequence!();
 
         if (Array.isArray(arg)) {
             // spread all of the items in the array
             for(var ii = 0; ii < arg.length; ii++) {
-                result = append.call(this, result, spread.call(this, arg[ii]));
+                result = append.call(this, result, spread.call(this, arg[ii])) as JsonataSequence;
             }
         } else if (arg !== null && typeof arg === 'object' && !isLambda(arg)) {
             for (const key of utils.keys(arg)) {
                 var obj = Object.create(null);
-                obj[key] = arg[key];
+                (obj as JsonataObject)[key] = (arg as JsonataObject)[key];
                 result.push(obj);
             }
         } else {
-            result = arg;
+            result = arg as unknown as JsonataSequence;
         }
         return result;
     }
@@ -1780,7 +1827,7 @@ const functions = (() => {
      * @param {*} arg - the objects to merge
      * @returns {*} - the object
      */
-    function merge(arg) {
+    function merge(arg: JsonataObject[] | undefined): JsonataObject | undefined {
         // undefined inputs always return undefined
         if (typeof arg === 'undefined') {
             return undefined;
@@ -1788,9 +1835,9 @@ const functions = (() => {
 
         var result = Object.create(null);
 
-        arg.forEach(function (obj) {
+        arg.forEach(function (obj: JsonataValue) {
             for (const prop of utils.keys(obj)) {
-                result[prop] = obj[prop];
+                result[prop] = (obj as JsonataObject)[prop];
             }
         });
         return result;
@@ -1801,7 +1848,7 @@ const functions = (() => {
      * @param {Array} arr - the array to reverse
      * @returns {Array} - the reversed array
      */
-    function reverse(arr) {
+    function reverse(arr: JsonataValue[] | undefined): JsonataValue[] | undefined {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
@@ -1826,13 +1873,13 @@ const functions = (() => {
      * @param {*} func - the function to apply to each key/value pair
      * @returns {Array} - the resultant array
      */
-    async function each(obj, func) {
-        var result = this.createSequence();
+    async function each(this: FunctionFocus,  obj: JsonataObject | undefined,  func: JsonataFunction | undefined): Promise<JsonataValue[]> {
+        var result = this.createSequence!();
 
         for (const key of utils.keys(obj)) {
-            var func_args = hofFuncArgs(func, obj[key], key, obj);
+            var func_args = hofFuncArgs(func!, (obj as JsonataObject)[key], key, obj!);
             // invoke func
-            var val = await func.apply(this, func_args);
+            var val = await func!.apply!(this, func_args);
             if(typeof val !== 'undefined') {
                 result.push(val);
             }
@@ -1846,7 +1893,7 @@ const functions = (() => {
      * @param {string} [message] - the message to attach to the error
      * @throws custom error with code 'D3137'
      */
-    function error(message) {
+    function error(message?: string | undefined): never {
         throw {
             code: "D3137",
             stack: (new Error()).stack,
@@ -1861,7 +1908,7 @@ const functions = (() => {
      * @throws custom error with code 'D3137'
      * @returns {undefined}
      */
-    function assert(condition, message) {
+    function assert(condition: boolean | undefined,  message?: string | undefined): never | undefined {
         if(!condition) {
             throw {
                 code: "D3141",
@@ -1878,7 +1925,7 @@ const functions = (() => {
      * @param {*} [value] - the input to which the type will be checked
      * @returns {string} - the type of the input
      */
-    function type(value) {
+    function type(value: JsonataValue | undefined): string | undefined {
         if (value === undefined) {
             return undefined;
         }
@@ -1917,7 +1964,7 @@ const functions = (() => {
      * @param {*} comparator - comparator function
      * @returns {Array} - sorted array
      */
-    async function sort(arr, comparator) {
+    async function sort(this: FunctionFocus,  arr: JsonataValue[] | undefined,  comparator?: JsonataFunction | ((a: JsonataValue, b: JsonataValue) => boolean | Promise<boolean>) | undefined): Promise<JsonataValue[] | undefined> {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
@@ -1927,7 +1974,7 @@ const functions = (() => {
             return arr;
         }
 
-        var comp;
+        var comp: (a: JsonataValue, b: JsonataValue) => boolean | Promise<boolean>;
         if (typeof comparator === 'undefined') {
             // inject a default comparator - only works for numeric or string arrays
             if (!isArrayOfNumbers(arr) && !isArrayOfStrings(arr)) {
@@ -1938,21 +1985,21 @@ const functions = (() => {
                 };
             }
 
-            comp = async function (a, b) {
-                return a > b;
+            comp = async function (a: JsonataValue, b: JsonataValue) {
+                return (a as number) > (b as number);
             };
         } else {
             // for internal usage of functionSort (i.e. order-by syntax)
-            comp = comparator;
+            comp = comparator as unknown as typeof comp;
         }
 
-        var merge = async function (l, r) {
-            var merge_iter = async function (result, left, right) {
+        var merge = async function (l: JsonataValue[], r: JsonataValue[]) {
+            var merge_iter = async function (result: JsonataValue[], left: JsonataValue[], right: JsonataValue[]) {
                 if (left.length === 0) {
                     Array.prototype.push.apply(result, right);
                 } else if (right.length === 0) {
                     Array.prototype.push.apply(result, left);
-                } else if (await comp(left[0], right[0])) { // invoke the comparator function
+                } else if (await comp!(left[0], right[0])) { // invoke the comparator function
                     // if it returns true - swap left and right
                     result.push(right[0]);
                     await merge_iter(result, left, right.slice(1));
@@ -1962,12 +2009,12 @@ const functions = (() => {
                     await merge_iter(result, left.slice(1), right);
                 }
             };
-            var merged = [];
+            var merged: JsonataValue[] = [];
             await merge_iter(merged, l, r);
             return merged;
         };
 
-        var msort = async function (array) {
+        var msort = async function (array: JsonataValue[]): Promise<JsonataValue[]> {
             if (!Array.isArray(array) || array.length <= 1) {
                 return array;
             } else {
@@ -1980,7 +2027,7 @@ const functions = (() => {
             }
         };
 
-        var result = await msort(arr);
+        var result = await msort(arr!);
 
         return result;
     }
@@ -1990,7 +2037,7 @@ const functions = (() => {
      * @param {Array} arr - the input array
      * @returns {Array} the shuffled array
      */
-    function shuffle(arr) {
+    function shuffle(arr: JsonataValue[] | undefined): JsonataValue[] | undefined {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
@@ -2018,7 +2065,7 @@ const functions = (() => {
      * @param {Array} arr - An array or sequence of values
      * @returns {Array} - sequence of distinct values
      */
-    function distinct(arr) {
+    function distinct(this: FunctionFocus,  arr: JsonataValue[] | undefined): JsonataValue[] | undefined {
         // undefined inputs always return undefined
         if (typeof arr === 'undefined') {
             return undefined;
@@ -2028,7 +2075,7 @@ const functions = (() => {
             return arr;
         }
 
-        var results = isSequence(arr) ? this.createSequence() : [];
+        var results = isSequence(arr) ? this.createSequence!() : [];
 
         for(var ii = 0; ii < arr.length; ii++) {
             var value = arr[ii];
@@ -2055,14 +2102,14 @@ const functions = (() => {
      * @param {object} func - the predicate function (lambda or native)
      * @returns {object} - sifted object
      */
-    async function sift(arg, func) {
+    async function sift(this: FunctionFocus,  arg: JsonataObject | undefined,  func: JsonataFunction | undefined): Promise<JsonataValue> {
         var result = Object.create(null);
 
         for (const item of utils.keys(arg)) {
-            var entry = arg[item];
-            var func_args = hofFuncArgs(func, entry, item, arg);
+            var entry = (arg as JsonataObject)[item];
+            var func_args = hofFuncArgs(func!, entry, item, arg!);
             // invoke func
-            var res = await func.apply(this, func_args);
+            var res = await func!.apply!(this, func_args);
             if (boolean(res)) {
                 result[item] = entry;
             }
@@ -2088,4 +2135,4 @@ const functions = (() => {
     };
 })();
 
-module.exports = functions;
+export = functions;

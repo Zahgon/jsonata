@@ -4,14 +4,23 @@
  *   This project is licensed under the MIT License, see LICENSE
  */
 
-var utils = require('./utils');
+import utils = require('./utils');
 
 const signature = (() => {
     'use strict';
 
     // A mapping between the function signature symbols and the full plural of the type
     // Expected to be used in error messages
-    var arraySignatureMapping = {
+    interface SignatureParameter {
+        regex: string;
+        type: string;
+        array?: boolean;
+        subtype?: string;
+        context?: boolean;
+        contextRegex?: RegExp;
+    }
+
+    var arraySignatureMapping: { [key: string]: string } = {
         "a": "arrays",
         "b": "booleans",
         "f": "functions",
@@ -25,13 +34,13 @@ const signature = (() => {
      * @param {string} signature - the signature between the <angle brackets>
      * @returns {Function} validation function
      */
-    function parseSignature(signature) {
+    function parseSignature(signature: string): Signature {
         // create a Regex that represents this signature and return a function that when invoked,
         // returns the validated (possibly fixed-up) arguments, or throws a validation error
         // step through the signature, one symbol at a time
         var position = 1;
-        var params = [];
-        var param = Object.create(null);
+        var params: SignatureParameter[] = [];
+        var param: SignatureParameter = Object.create(null);
         var prevParam = param;
         while (position < signature.length) {
             var symbol = signature.charAt(position);
@@ -41,13 +50,13 @@ const signature = (() => {
                 break;
             }
 
-            var next = function () {
+            var next = function (): void {
                 params.push(param);
                 prevParam = param;
                 param = Object.create(null);
             };
 
-            var findClosingBracket = function (str, start, openSymbol, closeSymbol) {
+            var findClosingBracket = function (str: string, start: number, openSymbol: string, closeSymbol: string): number {
                 // returns the position of the closing symbol (e.g. bracket) in a string
                 // that balances the opening symbol at position start
                 var depth = 1;
@@ -148,13 +157,13 @@ const signature = (() => {
             position++;
         }
         var regexStr = '^' +
-            params.map(function (param) {
+            params.map(function (param: SignatureParameter) {
                 return '(' + param.regex + ')';
             }).join('') +
             '$';
         var regex = new RegExp(regexStr);
-        var getSymbol = function (value) {
-            var symbol;
+        var getSymbol = function (value: JsonataValue): string {
+            var symbol: string;
             if (utils.isFunction(value)) {
                 symbol = 'f';
             } else {
@@ -187,7 +196,7 @@ const signature = (() => {
             return symbol;
         };
 
-        var throwValidationError = function (badArgs, badSig) {
+        var throwValidationError = function (badArgs: JsonataValue[], badSig: string): never {
             // to figure out where this went wrong we need apply each component of the
             // regex to each argument until we get to the one that fails to match
             var partialPattern = '^';
@@ -218,18 +227,18 @@ const signature = (() => {
 
         return {
             definition: signature,
-            validate: function (args, context) {
+            validate: function (args: JsonataValue[], context: JsonataValue): JsonataValue[] {
                 var suppliedSig = '';
-                args.forEach(function (arg) {
+                args.forEach(function (arg: JsonataValue) {
                     suppliedSig += getSymbol(arg);
                 });
                 var isValid = regex.exec(suppliedSig);
                 if (isValid) {
-                    var validatedArgs = [];
+                    var validatedArgs: JsonataValue[] = [];
                     var argIndex = 0;
-                    params.forEach(function (param, index) {
+                    params.forEach(function (param: SignatureParameter, index: number) {
                         var arg = args[argIndex];
-                        var match = isValid[index + 1];
+                        var match = isValid![index + 1];
                         if (match === '') {
                             if (param.context && param.contextRegex) {
                                 // substitute context value for missing arg
@@ -267,13 +276,13 @@ const signature = (() => {
                                             if (single !== 'a' && match !== param.subtype) {
                                                 arrayOK = false;
                                             } else if (single === 'a') {
-                                                if (arg.length > 0) {
-                                                    var itemType = getSymbol(arg[0]);
+                                                if ((arg as JsonataValue[]).length > 0) {
+                                                    var itemType = getSymbol((arg as JsonataValue[])[0]);
                                                     if (itemType !== param.subtype.charAt(0)) { // TODO recurse further
                                                         arrayOK = false;
                                                     } else {
                                                         // make sure every item in the array is this type
-                                                        var differentItems = arg.filter(function (val) {
+                                                        var differentItems = (arg as JsonataValue[]).filter(function (val: JsonataValue) {
                                                             return (getSymbol(val) !== itemType);
                                                         });
                                                         arrayOK = (differentItems.length === 0);
@@ -287,12 +296,12 @@ const signature = (() => {
                                                 stack: (new Error()).stack,
                                                 value: arg,
                                                 index: argIndex + 1,
-                                                type: arraySignatureMapping[param.subtype]
+                                                type: arraySignatureMapping[param.subtype!]
                                             };
                                         }
                                         // the function expects an array. If it's not one, make it so
                                         if (single !== 'a') {
-                                            arg = [arg];
+                                            arg = [arg] as JsonataValue;
                                         }
                                     }
                                     validatedArgs.push(arg);
@@ -306,7 +315,7 @@ const signature = (() => {
                     });
                     return validatedArgs;
                 }
-                throwValidationError(args, suppliedSig);
+                return throwValidationError(args, suppliedSig);
             }
         };
     }
@@ -314,4 +323,4 @@ const signature = (() => {
     return parseSignature;
 })();
 
-module.exports = signature;
+export = signature;

@@ -2,8 +2,8 @@
   "name": "jsonata",
   "version": "2.2.2",
   "description": "JSON query and transformation language",
-  "module": "jsonata.js",
-  "main": "jsonata.js",
+  "module": "dist/jsonata.js",
+  "main": "dist/jsonata.js",
   "typings": "jsonata.d.ts",
   "homepage": "http://jsonata.org/",
   "repository": {
@@ -26,7 +26,9 @@
     "doc": "jsdoc --configure jsdoc.json .",
     "cover": "nyc _mocha",
     "minify": "uglifyjs jsonata.js -o jsonata.min.js --compress --mangle",
-    "minify-es5": "uglifyjs jsonata-es5.js -o jsonata-es5.min.js --compress --mangle"
+    "minify-es5": "uglifyjs jsonata-es5.js -o jsonata-es5.min.js --compress --mangle",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "license": "MIT",
   "keywords": [
@@ -54,7 +56,8 @@
     "nyc": "^15.1.0",
     "regenerator": "^0.14.4",
     "request": "^2.88.2",
-    "uglify-es": "^3.3.10"
+    "uglify-es": "^3.3.10",
+    "typescript": "4.8.4"
   },
   "engines": {
     "node": ">= 8"

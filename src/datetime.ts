@@ -4,7 +4,7 @@
  *   This project is licensed under the MIT License, see LICENSE
  */
 
-const utils = require('./utils');
+import utils = require('./utils');
 
 /**
  * DateTime formatting and parsing functions
@@ -15,6 +15,76 @@ const dateTime = (function () {
     'use strict';
 
     const stringToArray = utils.stringToArray;
+
+    interface GroupingSeparator {
+        position: number;
+        character: string;
+    }
+
+    interface IntegerFormat {
+        type: 'integer';
+        primary: string;
+        case: string;
+        ordinal: boolean;
+        zeroCode?: number;
+        mandatoryDigits?: number;
+        optionalDigits?: number;
+        regular?: boolean;
+        groupingSeparators?: GroupingSeparator | GroupingSeparator[];
+        token?: string;
+        parseWidth?: number;
+    }
+
+    interface WidthModifier {
+        min?: number;
+        max?: number;
+    }
+
+    interface LiteralPart {
+        type: 'literal';
+        value: string;
+    }
+
+    interface MarkerPart {
+        type: 'marker';
+        component: string;
+        width?: WidthModifier;
+        presentation1?: string;
+        presentation2?: string;
+        ordinal?: boolean;
+        names?: string;
+        integerFormat?: IntegerFormat;
+        n?: number;
+    }
+
+    type DateTimePart = LiteralPart | MarkerPart;
+
+    interface DateTimeFormat {
+        type: 'datetime';
+        parts: DateTimePart[];
+    }
+
+    interface MatcherPart {
+        regex?: string;
+        parse?: (value: string) => number | undefined;
+        component?: string;
+    }
+
+    interface Matcher {
+        type: string;
+        parts?: MatcherPart[];
+        regex?: string;
+        parse?: (value: string) => number | undefined;
+    }
+
+    interface YearMonth {
+        year: number;
+        month: number;
+        nextMonth(): YearMonth;
+        previousMonth(): YearMonth;
+        nextYear(): YearMonth;
+        previousYear(): YearMonth;
+    }
 
     const few = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
         'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -29,8 +99,8 @@ const dateTime = (function () {
      * @param {boolean} ordinal - ordinal or cardinal form
      * @returns {string} - representation in words
      */
-    function numberToWords(value, ordinal) {
-        var lookup = function (num, prev, ord) {
+    function numberToWords(value: number, ordinal: boolean): string {
+        var lookup = function (num: number, prev: boolean, ord: boolean): string {
             var words = '';
             if (num <= 19) {
                 words = (prev ? ' and ' : '') + (ord ? ordinals[num] : few[num]);
@@ -74,7 +144,7 @@ const dateTime = (function () {
         return words;
     }
 
-    const wordValues = Object.create(null);
+    const wordValues: { [word: string]: number } = Object.create(null);
     few.forEach(function (word, index) {
         wordValues[word.toLowerCase()] = index;
     });
@@ -99,27 +169,27 @@ const dateTime = (function () {
      * @param {string} text - the number in words
      * @returns {number} - the numeric value
      */
-    function wordsToNumber(text) {
+    function wordsToNumber(text: string): number {
         const parts = text.split(/,\s|\sand\s|[\s\\-]/);
-        const values = parts.map(part => wordValues[part]);
+        const values = parts.map((part: string) => wordValues[part]);
         let segs = [0];
-        values.forEach(value => {
+        values.forEach((value: number) => {
             if (value < 100) {
-                let top = segs.pop();
+                let top = segs.pop()!;
                 if (top >= 1000) {
                     segs.push(top);
                     top = 0;
                 }
                 segs.push(top + value);
             } else {
-                segs.push(segs.pop() * value);
+                segs.push(segs.pop()! * value);
             }
         });
         const result = segs.reduce((a, b) => a + b, 0);
         return result;
     }
 
-    const romanNumerals = [
+    const romanNumerals: [number, string][] = [
         [1000, 'm'],
         [900, 'cm'],
         [500, 'd'],
@@ -135,14 +205,14 @@ const dateTime = (function () {
         [1, 'i']
     ];
 
-    const romanValues = {'M': 1000, 'D': 500, 'C': 100, 'L': 50, 'X': 10, 'V': 5, 'I': 1};
+    const romanValues: { [digit: string]: number } = {'M': 1000, 'D': 500, 'C': 100, 'L': 50, 'X': 10, 'V': 5, 'I': 1};
 
     /**
      * converts a number to roman numerals
      * @param {number} value - the number
      * @returns {string} - the number in roman numerals
      */
-    function decimalToRoman(value) {
+    function decimalToRoman(value: number): string {
         for (var index = 0; index < romanNumerals.length; index++) {
             const numeral = romanNumerals[index];
             if (value >= numeral[0]) {
@@ -157,7 +227,7 @@ const dateTime = (function () {
      * @param {string} roman - roman number
      * @returns {number} - the numeric value
      */
-    function romanToDecimal(roman) {
+    function romanToDecimal(roman: string): number {
         var decimal = 0;
         var max = 1;
         for (var i = roman.length - 1; i >= 0; i--) {
@@ -179,8 +249,8 @@ const dateTime = (function () {
      * @param {string} aChar - the character representing the start of the sequence, e.g. 'A'
      * @returns {string} - the letters
      */
-    function decimalToLetters(value, aChar) {
-        var letters = [];
+    function decimalToLetters(value: number, aChar: string): string {
+        var letters: string[] = [];
         var aCode = aChar.charCodeAt(0);
         while (value > 0) {
             letters.unshift(String.fromCharCode((value - 1) % 26 + aCode));
@@ -195,7 +265,7 @@ const dateTime = (function () {
      * @param {string} aChar - the character representing the start of the sequence, e.g. 'A'
      * @returns {number} - the numeric value
      */
-    function lettersToDecimal(letters, aChar) {
+    function lettersToDecimal(letters: string, aChar: string): number {
         var aCode = aChar.charCodeAt(0);
         var decimal = 0;
         for (var i = 0; i < letters.length; i++) {
@@ -211,7 +281,7 @@ const dateTime = (function () {
      * @param {string} picture - the picture string that specifies the format
      * @returns {string} - the formatted number
      */
-    function formatInteger(value, picture) {
+    function formatInteger(value: number | undefined, picture: string): string | undefined {
         if (typeof value === 'undefined') {
             return undefined;
         }
@@ -243,8 +313,8 @@ const dateTime = (function () {
      * @returns {string} - the formatted number
      * @private
      */
-    function _formatInteger(value, format) {
-        let formattedInteger;
+    function _formatInteger(value: number, format: IntegerFormat): string {
+        let formattedInteger: string;
         const negative = value < 0;
         value = Math.abs(value);
         switch (format.primary) {
@@ -268,32 +338,32 @@ const dateTime = (function () {
             case formats.DECIMAL:
                 formattedInteger = '' + value;
                 // TODO use functionPad
-                var padLength = format.mandatoryDigits - formattedInteger.length;
+                var padLength = format.mandatoryDigits! - formattedInteger.length;
                 if (padLength > 0) {
                     var padding = (new Array(padLength + 1)).join('0');
                     formattedInteger = padding + formattedInteger;
                 }
                 if (format.zeroCode !== 0x30) {
                     formattedInteger = stringToArray(formattedInteger).map(code => {
-                        return String.fromCodePoint(code.codePointAt(0) + format.zeroCode - 0x30);
+                        return String.fromCodePoint(code.codePointAt(0)! + format.zeroCode! - 0x30);
                     }).join('');
                 }
                 // insert the grouping-separator-signs, if any
                 if (format.regular) {
-                    const n = Math.floor((formattedInteger.length - 1) / format.groupingSeparators.position);
+                    const n = Math.floor((formattedInteger.length - 1) / (format.groupingSeparators as GroupingSeparator).position);
                     for (let ii = n; ii > 0; ii--) {
-                        const pos = formattedInteger.length - ii * format.groupingSeparators.position;
-                        formattedInteger = formattedInteger.substr(0, pos) + format.groupingSeparators.character + formattedInteger.substr(pos);
+                        const pos = formattedInteger.length - ii * (format.groupingSeparators as GroupingSeparator).position;
+                        formattedInteger = formattedInteger.substr(0, pos) + (format.groupingSeparators as GroupingSeparator).character + formattedInteger.substr(pos);
                     }
                 } else {
-                    format.groupingSeparators.reverse().forEach(separator => {
+                    (format.groupingSeparators as GroupingSeparator[]).reverse().forEach((separator: GroupingSeparator) => {
                         const pos = formattedInteger.length - separator.position;
                         formattedInteger = formattedInteger.substr(0, pos) + separator.character + formattedInteger.substr(pos);
                     });
                 }
 
                 if (format.ordinal) {
-                    var suffix123 = {'1': 'st', '2': 'nd', '3': 'rd'};
+                    var suffix123: { [digit: string]: string } = {'1': 'st', '2': 'nd', '3': 'rd'};
                     var lastDigit = formattedInteger[formattedInteger.length - 1];
                     var suffix = suffix123[lastDigit];
                     if (!suffix || (formattedInteger.length > 1 && formattedInteger[formattedInteger.length - 2] === '1')) {
@@ -309,10 +379,10 @@ const dateTime = (function () {
                 };
         }
         if (negative) {
-            formattedInteger = '-' + formattedInteger;
+            formattedInteger = '-' + formattedInteger!;
         }
 
-        return formattedInteger;
+        return formattedInteger!;
     }
 
     //TODO what about decimal groups in the unicode supplementary planes (surrogate pairs) ???
@@ -323,15 +393,15 @@ const dateTime = (function () {
      * @param {string} picture - picture string
      * @returns {{type: string, primary: string, case: string, ordinal: boolean}} - analysed picture
      */
-    function analyseIntegerPicture(picture) {
-        const format = {
+    function analyseIntegerPicture(picture: string): IntegerFormat {
+        const format: IntegerFormat = {
             type: 'integer',
             primary: formats.DECIMAL,
             case: tcase.LOWER,
             ordinal: false
         };
 
-        let primaryFormat, formatModifier;
+        let primaryFormat: string, formatModifier: string | undefined;
         const semicolon = picture.lastIndexOf(';');
         if (semicolon === -1) {
             primaryFormat = picture;
@@ -370,12 +440,12 @@ const dateTime = (function () {
                 break;
             default: {
                 // this is a decimal-digit-pattern if it contains a decimal digit (from any unicode decimal digit group)
-                let zeroCode = null;
+                let zeroCode: number | null = null;
                 let mandatoryDigits = 0;
                 let optionalDigits = 0;
-                let groupingSeparators = [];
+                let groupingSeparators: GroupingSeparator[] = [];
                 let separatorPosition = 0;
-                const formatCodepoints = stringToArray(primaryFormat).map(c => c.codePointAt(0)).reverse(); // reverse the array to determine positions of grouping-separator-signs
+                const formatCodepoints = stringToArray(primaryFormat).map(c => c.codePointAt(0)!).reverse(); // reverse the array to determine positions of grouping-separator-signs
                 formatCodepoints.forEach((codePoint) => {
                     // step though each char in the picture to determine the digit group
                     let digit = false;
@@ -415,14 +485,14 @@ const dateTime = (function () {
                     // TODO validate decimal-digit-pattern
 
                     // the decimal digit family (codepoint offset)
-                    format.zeroCode = zeroCode;
+                    format.zeroCode = zeroCode!;
                     // the number of mandatory digits
                     format.mandatoryDigits = mandatoryDigits;
                     // the number of optional digits
                     format.optionalDigits = optionalDigits;
                     // grouping separator template
                     // are the grouping-separator-signs 'regular'?
-                    const regularRepeat = function (separators) {
+                    const regularRepeat = function (separators: GroupingSeparator[]): number {
                         // are the grouping positions regular? i.e. same interval between each of them
                         // is there at least one separator?
                         if (separators.length === 0) {
@@ -436,8 +506,8 @@ const dateTime = (function () {
                             }
                         }
                         // are they equally spaced?
-                        const indexes = separators.map(separator => separator.position);
-                        const gcd = function (a, b) {
+                        const indexes = separators.map((separator: GroupingSeparator) => separator.position);
+                        const gcd = function (a: number, b: number): number {
                             return b === 0 ? a : gcd(b, a % b);
                         };
                         // find the greatest common divisor of all the positions
@@ -475,7 +545,7 @@ const dateTime = (function () {
         return format;
     }
 
-    const defaultPresentationModifiers = {
+    const defaultPresentationModifiers: { [component: string]: string } = {
         Y: '1', M: '1', D: '1', d: '1', F: 'n', W: '1', w: '1', X: '1', x: '1', H: '1', h: '1',
         P: 'n', m: '01', s: '01', f: '1', Z: '01:01', z: '01:01', C: 'n', E: 'n'
     };
@@ -486,13 +556,13 @@ const dateTime = (function () {
      * @param {string} picture - picture string
      * @returns {{type: string, parts: Array}} - the analysed string
      */
-    function analyseDateTimePicture(picture) {
-        var spec = [];
-        const format = {
+    function analyseDateTimePicture(picture: string): DateTimeFormat {
+        var spec: DateTimePart[] = [];
+        const format: DateTimeFormat = {
             type: 'datetime',
             parts: spec
         };
-        const addLiteral = function (start, end) {
+        const addLiteral = function (start: number, end: number): void {
             if (end > start) {
                 let literal = picture.substring(start, end);
                 // replace any doubled ]] with single ]
@@ -530,7 +600,7 @@ const dateTime = (function () {
                 let marker = picture.substring(start + 1, pos);
                 // whitespace within a variable marker is ignored (i.e. remove it)
                 marker = marker.split(/\s+/).join('');
-                var def = {
+                var def: MarkerPart = {
                     type: 'marker',
                     component: marker.charAt(0)  // 1. The component specifier is always present and is always a single letter.
                 };
@@ -541,7 +611,7 @@ const dateTime = (function () {
                     const widthMod = marker.substring(comma + 1);
                     const dash = widthMod.indexOf('-');
                     let min, max;
-                    const parseWidth = function (wm) {
+                    const parseWidth = function (wm: string | undefined): number | undefined {
                         if (typeof wm === 'undefined' || wm === '*') {
                             return undefined;
                         } else {
@@ -608,8 +678,8 @@ const dateTime = (function () {
                     }
                     def.integerFormat = analyseIntegerPicture(integerPattern);
                     if (def.width && def.width.min !== undefined) {
-                        if (def.integerFormat.mandatoryDigits < def.width.min) {
-                            def.integerFormat.mandatoryDigits = def.width.min;
+                        if (def.integerFormat!.mandatoryDigits! < def.width.min!) {
+                            def.integerFormat!.mandatoryDigits = def.width.min;
                         }
                     }
                     if (def.component === 'Y') {
@@ -617,9 +687,9 @@ const dateTime = (function () {
                         def.n = -1;
                         if (def.width && def.width.max !== undefined) {
                             def.n = def.width.max;
-                            def.integerFormat.mandatoryDigits = def.n;
+                            def.integerFormat!.mandatoryDigits = def.n;
                         } else {
-                            var w = def.integerFormat.mandatoryDigits + def.integerFormat.optionalDigits;
+                            var w = def.integerFormat!.mandatoryDigits! + def.integerFormat!.optionalDigits!;
                             if (w >= 2) {
                                 def.n = w;
                             }
@@ -627,8 +697,8 @@ const dateTime = (function () {
                     }
                     // if the previous part is also an integer with no intervening markup, then its width for parsing must be precisely defined
                     const previousPart = spec[spec.length - 1];
-                    if (previousPart && previousPart.integerFormat) {
-                        previousPart.integerFormat.parseWidth = previousPart.integerFormat.mandatoryDigits;
+                    if (previousPart && (previousPart as MarkerPart).integerFormat) {
+                        (previousPart as MarkerPart).integerFormat!.parseWidth = (previousPart as MarkerPart).integerFormat!.mandatoryDigits;
                     }
                 }
                 if (def.component === 'Z' || def.component === 'z') {
@@ -647,7 +717,7 @@ const dateTime = (function () {
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     const millisInADay = 1000 * 60 * 60 * 24;
 
-    const startOfFirstWeek = function (ym) {
+    const startOfFirstWeek = function (ym: YearMonth): number {
         // ISO 8601 defines the first week of the year to be the week that contains the first Thursday
         // XPath F&O extends this same definition for the first week of a month
         // the week starts on a Monday - calculate the millis for the start of the first week
@@ -661,7 +731,7 @@ const dateTime = (function () {
         return dayOfJan1 > 4 ? jan1 + (8 - dayOfJan1) * millisInADay : jan1 - (dayOfJan1 - 1) * millisInADay;
     };
 
-    const yearMonth = function (year, month) {
+    const yearMonth = function (year: number, month: number): YearMonth {
         return {
             year: year,
             month: month,
@@ -680,12 +750,12 @@ const dateTime = (function () {
         };
     };
 
-    const deltaWeeks = function (start, end) {
+    const deltaWeeks = function (start: number, end: number): number {
         return (end - start) / (millisInADay * 7) + 1;
     };
 
-    const getDateTimeFragment = (date, component) => {
-        let componentValue;
+    const getDateTimeFragment = (date: Date, component: string): number | string | undefined => {
+        let componentValue: number | string | undefined;
         switch (component) {
             case 'Y': // year
                 componentValue = date.getUTCFullYear();
@@ -822,7 +892,7 @@ const dateTime = (function () {
         return componentValue;
     };
 
-    let iso8601Spec = null;
+    let iso8601Spec: DateTimeFormat | null = null;
 
     /**
      * formats the date/time as specified by the XPath fn:format-dateTime function
@@ -831,7 +901,7 @@ const dateTime = (function () {
      * @param {string} timezone - the timezone to use
      * @returns {string} - the formatted timestamp
      */
-    function formatDateTime(millis, picture, timezone) {
+    function formatDateTime(millis: number, picture: string | undefined, timezone: string | undefined): string {
         var offsetHours = 0;
         var offsetMinutes = 0;
 
@@ -843,7 +913,7 @@ const dateTime = (function () {
             offsetMinutes = offset % 100;
         }
 
-        var formatComponent = function (date, markerSpec) {
+        var formatComponent = function (date: Date, markerSpec: MarkerPart): string | number | undefined {
             var componentValue = getDateTimeFragment(date, markerSpec.component);
 
             // §9.8.4.3 Formatting Integer-Valued Date/Time Components
@@ -851,14 +921,14 @@ const dateTime = (function () {
                 if (markerSpec.component === 'Y') {
                     // §9.8.4.4 Formatting the Year Component
                     if (markerSpec.n !== -1) {
-                        componentValue = componentValue % Math.pow(10, markerSpec.n);
+                        componentValue = (componentValue as number) % Math.pow(10, markerSpec.n!);
                     }
                 }
                 if (markerSpec.names) {
                     if (markerSpec.component === 'M' || markerSpec.component === 'x') {
-                        componentValue = months[componentValue - 1];
+                        componentValue = months[(componentValue as number) - 1];
                     } else if (markerSpec.component === 'F') {
-                        componentValue = days[componentValue];
+                        componentValue = days[componentValue as number];
                     } else {
                         throw {
                             code: 'D3133',
@@ -866,33 +936,33 @@ const dateTime = (function () {
                         };
                     }
                     if (markerSpec.names === tcase.UPPER) {
-                        componentValue = componentValue.toUpperCase();
+                        componentValue = (componentValue as string).toUpperCase();
                     } else if (markerSpec.names === tcase.LOWER) {
-                        componentValue = componentValue.toLowerCase();
+                        componentValue = (componentValue as string).toLowerCase();
                     }
-                    if (markerSpec.width && componentValue.length > markerSpec.width.max) {
-                        componentValue = componentValue.substring(0, markerSpec.width.max);
+                    if (markerSpec.width && (componentValue as string).length > markerSpec.width.max!) {
+                        componentValue = (componentValue as string).substring(0, markerSpec.width.max);
                     }
                 } else {
-                    componentValue = _formatInteger(componentValue, markerSpec.integerFormat);
+                    componentValue = _formatInteger(componentValue as number, markerSpec.integerFormat!);
                 }
             } else if (markerSpec.component === 'f') {
                 // TODO §9.8.4.5 Formatting Fractional Seconds
-                componentValue = _formatInteger(componentValue, markerSpec.integerFormat);
+                componentValue = _formatInteger(componentValue as number, markerSpec.integerFormat!);
             } else if (markerSpec.component === 'Z' || markerSpec.component === 'z') {
                 // §9.8.4.6 Formatting timezones
                 const offset = offsetHours * 100 + offsetMinutes;
-                if (markerSpec.integerFormat.regular) {
-                    componentValue = _formatInteger(offset, markerSpec.integerFormat);
+                if (markerSpec.integerFormat!.regular) {
+                    componentValue = _formatInteger(offset, markerSpec.integerFormat!);
                 } else {
-                    const numDigits = markerSpec.integerFormat.mandatoryDigits;
+                    const numDigits = markerSpec.integerFormat!.mandatoryDigits;
                     if (numDigits === 1 || numDigits === 2) {
-                        componentValue = _formatInteger(offsetHours, markerSpec.integerFormat);
+                        componentValue = _formatInteger(offsetHours, markerSpec.integerFormat!);
                         if (offsetMinutes !== 0) {
-                            componentValue += ':' + formatInteger(offsetMinutes, '00');
+                            componentValue += ':' + formatInteger(offsetMinutes, '00')!;
                         }
                     } else if (numDigits === 3 || numDigits === 4) {
-                        componentValue = _formatInteger(offset, markerSpec.integerFormat);
+                        componentValue = _formatInteger(offset, markerSpec.integerFormat!);
                     } else {
                         throw {
                             code: 'D3134',
@@ -914,7 +984,7 @@ const dateTime = (function () {
                 // Formatting P for am/pm
                 // getDateTimeFragment() always returns am/pm lower case so check for UPPER here
                 if (markerSpec.names === tcase.UPPER) {
-                    componentValue = componentValue.toUpperCase();
+                    componentValue = (componentValue as string).toUpperCase();
                 }
             }
             return componentValue;
@@ -935,7 +1005,7 @@ const dateTime = (function () {
         const dateTime = new Date(millis + offsetMillis);
 
         let result = '';
-        formatSpec.parts.forEach(function (part) {
+        formatSpec.parts.forEach(function (part: DateTimePart) {
             if (part.type === 'literal') {
                 result += part.value;
             } else {
@@ -951,19 +1021,19 @@ const dateTime = (function () {
      * @param {object} formatSpec - object representing the format
      * @returns {object} - regex
      */
-    function generateRegex(formatSpec) {
-        var matcher = Object.create(null);
+    function generateRegex(formatSpec: IntegerFormat | DateTimeFormat): Matcher {
+        var matcher: Matcher = Object.create(null);
         if (formatSpec.type === 'datetime') {
             matcher.type = 'datetime';
-            matcher.parts = formatSpec.parts.map(function (part) {
+            matcher.parts = formatSpec.parts.map(function (part: DateTimePart) {
                 var res = Object.create(null);
                 if (part.type === 'literal') {
                     res.regex = part.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 } else if (part.component === 'Z' || part.component === 'z') {
                     // timezone
-                    let separator;
-                    if (!Array.isArray(part.integerFormat.groupingSeparators)) {
-                        separator = part.integerFormat.groupingSeparators;
+                    let separator: GroupingSeparator | undefined;
+                    if (!Array.isArray(part.integerFormat!.groupingSeparators)) {
+                        separator = part.integerFormat!.groupingSeparators as GroupingSeparator;
                     }
                     res.regex = '';
                     if (part.component === 'z') {
@@ -973,7 +1043,7 @@ const dateTime = (function () {
                     if (separator) {
                         res.regex += separator.character + '[0-9]+';
                     }
-                    res.parse = function(value) {
+                    res.parse = function(value: string): number {
                         if (part.component === 'z') {
                             value = value.substring(3); // remove the leading GMT
                         }
@@ -996,7 +1066,7 @@ const dateTime = (function () {
                     };
                 } else if (part.component === 'f') {
                     res.regex = '[0-9]+';
-                    res.parse = function(value) {
+                    res.parse = function(value: string): number {
                         return parseFloat('0.' + value.substring(0, 3)) * 1000;
                     };
                 } else if (part.integerFormat) {
@@ -1034,11 +1104,11 @@ const dateTime = (function () {
                             value: part.component
                         };
                     }
-                    res.parse = function (value) {
+                    res.parse = function (value: string): number | undefined {
                         return lookup[value];
                     };
                 }
-                res.component = part.component;
+                res.component = (part as MarkerPart).component;
                 return res;
             });
         } else { // type === 'integer'
@@ -1048,19 +1118,19 @@ const dateTime = (function () {
             switch (formatSpec.primary) {
                 case formats.LETTERS:
                     matcher.regex = isUpper ? '[A-Z]+' : '[a-z]+';
-                    matcher.parse = function (value) {
+                    matcher.parse = function (value: string): number | undefined {
                         return lettersToDecimal(value, isUpper ? 'A' : 'a');
                     };
                     break;
                 case formats.ROMAN:
                     matcher.regex = isUpper ? '[MDCLXVI]+' : '[mdclxvi]+';
-                    matcher.parse = function (value) {
+                    matcher.parse = function (value: string): number | undefined {
                         return romanToDecimal(isUpper ? value : value.toUpperCase());
                     };
                     break;
                 case formats.WORDS:
                     matcher.regex = '(?:' + utils.keys(wordValues).concat('and', '[\\-, ]').join('|') + ')+';
-                    matcher.parse = function (value) {
+                    matcher.parse = function (value: string): number | undefined {
                         return wordsToNumber(value.toLowerCase());
                     };
                     break;
@@ -1075,7 +1145,7 @@ const dateTime = (function () {
                         // ordinals
                         matcher.regex += '(?:th|st|nd|rd)';
                     }
-                    matcher.parse = function (value) {
+                    matcher.parse = function (value: string): number | undefined {
                         let digits = value;
                         if (formatSpec.ordinal) {
                             // strip off the suffix
@@ -1085,13 +1155,13 @@ const dateTime = (function () {
                         if (formatSpec.regular) {
                             digits = digits.split(',').join('');
                         } else {
-                            formatSpec.groupingSeparators.forEach(sep => {
+                            (formatSpec.groupingSeparators as GroupingSeparator[]).forEach((sep: GroupingSeparator) => {
                                 digits = digits.split(sep.character).join('');
                             });
                         }
                         if (formatSpec.zeroCode !== 0x30) {
                             // apply offset
-                            digits = digits.split('').map(char => String.fromCodePoint(char.codePointAt(0) - formatSpec.zeroCode + 0x30)).join('');
+                            digits = digits.split('').map((char: string) => String.fromCodePoint(char.codePointAt(0)! - formatSpec.zeroCode! + 0x30)).join('');
                         }
                         return parseInt(digits);
                     };
@@ -1113,7 +1183,7 @@ const dateTime = (function () {
      * @param {string} picture - the picture string
      * @returns {number} - the parsed number
      */
-    function parseInteger(value, picture) {
+    function parseInteger(value: string | undefined, picture: string): number | undefined {
         if (typeof value === 'undefined') {
             return undefined;
         }
@@ -1123,7 +1193,7 @@ const dateTime = (function () {
         //const fullRegex = '^' + matchSpec.regex + '$';
         //const matcher = new RegExp(fullRegex);
         // TODO validate input based on the matcher regex
-        const result = matchSpec.parse(value);
+        const result = matchSpec.parse!(value);
         return result;
     }
 
@@ -1133,10 +1203,10 @@ const dateTime = (function () {
      * @param {string} picture - the picture string
      * @returns {number} - the parsed timestamp in millis since the epoch
      */
-    function parseDateTime(timestamp, picture) {
+    function parseDateTime(this: unknown, timestamp: string, picture: string): number | undefined {
         const formatSpec = analyseDateTimePicture(picture);
         const matchSpec = generateRegex(formatSpec);
-        const fullRegex = '^' + matchSpec.parts.map(part => '(' + part.regex + ')').join('') + '$';
+        const fullRegex = '^' + matchSpec.parts!.map((part: MatcherPart) => '(' + part.regex + ')').join('') + '$';
 
         const matcher = new RegExp(fullRegex, 'i'); // TODO can cache this against the picture
         var info = matcher.exec(timestamp);
@@ -1187,11 +1257,11 @@ const dateTime = (function () {
             const tmA = 23;   // binary 010111
             const tmB = 47;   // binary 101111
 
-            const components = Object.create(null);
+            const components: { [component: string]: number } = Object.create(null);
             for (let i = 1; i < info.length; i++) {
-                const mpart = matchSpec.parts[i - 1];
+                const mpart = matchSpec.parts![i - 1];
                 if (mpart.parse) {
-                    components[mpart.component] = mpart.parse(info[i]);
+                    components[mpart.component!] = mpart.parse(info[i])!;
                 }
             }
 
@@ -1202,12 +1272,12 @@ const dateTime = (function () {
 
             let mask = 0;
 
-            const shift = bit => {
+            const shift = (bit: number | undefined): void => {
                 mask <<= 1;
                 mask += bit ? 1 : 0;
             };
 
-            const isType = type => {
+            const isType = (type: number): boolean => {
                 // shouldn't match any 0's, must match at least one 1
                 return !(~type & mask) && !!(type & mask);
             };
@@ -1237,7 +1307,7 @@ const dateTime = (function () {
             // default the least significant unspecified parts to zero
             // if any gaps in between the specified parts, throw an error
 
-            const now = this.environment.timestamp; // must get the fixed timestamp from jsonata
+            const now = (this as { environment?: Environment }).environment!.timestamp as Date; // must get the fixed timestamp from jsonata
 
             let startSpecified = false;
             let endSpecified = false;
@@ -1249,7 +1319,7 @@ const dateTime = (function () {
                         endSpecified = true;
                     } else {
                         // haven't hit the specified block yet, default to current timestamp
-                        components[part] = getDateTimeFragment(now, part);
+                        components[part] = getDateTimeFragment(now, part) as number;
                     }
                 } else {
                     startSpecified = true;
@@ -1316,7 +1386,7 @@ const dateTime = (function () {
      * @param {string} [picture] - the picture string defining the format of the timestamp (defaults to ISO 8601)
      * @returns {Number} - milliseconds since the epoch
      */
-    function toMillis(timestamp, picture) {
+    function toMillis(this: unknown, timestamp: string | undefined, picture: string | undefined): number | undefined {
         // undefined inputs always return undefined
         if(typeof timestamp === 'undefined') {
             return undefined;
@@ -1344,7 +1414,7 @@ const dateTime = (function () {
      * @param {string} [timezone] - the timezone to format the timestamp in (defaults to UTC)
      * @returns {String} - the formatted timestamp
      */
-    function fromMillis(millis, picture, timezone) {
+    function fromMillis(this: unknown, millis: number | undefined, picture: string | undefined, timezone: string | undefined): string | undefined {
         // undefined inputs always return undefined
         if(typeof millis === 'undefined') {
             return undefined;
@@ -1358,4 +1428,4 @@ const dateTime = (function () {
     };
 })();
 
-module.exports = dateTime;
+export = dateTime;

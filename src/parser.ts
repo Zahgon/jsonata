@@ -4,12 +4,12 @@
  *   This project is licensed under the MIT License, see LICENSE
  */
 
-var parseSignature = require('./signature');
+import parseSignature = require('./signature');
 
 const parser = (() => {
     'use strict';
 
-    var operators = {
+    var operators: { [op: string]: number } = {
         '.': 75,
         '[': 80,
         ']': 0,
@@ -50,7 +50,7 @@ const parser = (() => {
         '~': 0   // not an operator, but needed as a stop character for name tokens
     };
 
-    var escapes = {  // JSON string escape sequences - see json.org
+    var escapes: { [seq: string]: string } = {  // JSON string escape sequences - see json.org
         '"': '"',
         '\\': '\\',
         '/': '/',
@@ -62,11 +62,24 @@ const parser = (() => {
     };
 
     // Tokenizer (lexer) - invoked by the parser to return one token at a time
-    var tokenizer = function (path) {
+    interface Token {
+        type: string;
+        value: AstValue;
+        position: number;
+    }
+
+    interface SymbolNode extends AstNode {
+        id: string;
+        lbp: number;
+        nud(): AstNode;
+        led?(left: AstNode): AstNode;
+    }
+
+    var tokenizer = function (path: string) {
         var position = 0;
         var length = path.length;
 
-        var create = function (type, value) {
+        var create = function (type: string, value?: AstValue): Token {
             var obj = {type: type, value: value, position: position};
             return obj;
         };
@@ -79,7 +92,7 @@ const parser = (() => {
             var pattern;
             var flags;
 
-            var isClosingSlash = function (position) {
+            var isClosingSlash = function (position: number): boolean {
                 if (path.charAt(position) === '/' && depth === 0) {
                     var backslashCount = 0;
                     while (path.charAt(position - (backslashCount + 1)) === '\\') {
@@ -131,7 +144,7 @@ const parser = (() => {
             };
         };
 
-        var next = function (prefix) {
+        var next = function (prefix?: boolean): Token | null {
             if (position >= length) return null;
             var currentChar = path.charAt(position);
             // skip whitespace
@@ -347,12 +360,12 @@ const parser = (() => {
     // and builds on the Javascript framework described by Douglas Crockford at http://javascript.crockford.com/tdop/tdop.html
     // and in 'Beautiful Code', edited by Andy Oram and Greg Wilson, Copyright 2007 O'Reilly Media, Inc. 798-0-596-51004-6
 
-    var parser = function (source, recover) {
-        var node;
-        var lexer;
+    var parser = function (source: string, recover?: boolean) {
+        var node!: SymbolNode;
+        var lexer: (prefix?: boolean) => Token | null;
 
-        var symbol_table = Object.create(null);
-        var errors = [];
+        var symbol_table: { [id: string]: SymbolNode } = Object.create(null);
+        var errors: JsonataError[] = [];
 
         var remainingTokens = function () {
             var remaining = [];
@@ -368,9 +381,9 @@ const parser = (() => {
         };
 
         var base_symbol = {
-            nud: function () {
+            nud: function (this: SymbolNode): AstNode {
                 // error - symbol has been invoked as a unary operator
-                var err = {
+                var err: JsonataError = {
                     code: 'S0211',
                     token: this.value,
                     position: this.position
@@ -380,7 +393,7 @@ const parser = (() => {
                     err.remaining = remainingTokens();
                     err.type = 'error';
                     errors.push(err);
-                    return err;
+                    return err as unknown as AstNode;
                 } else {
                     err.stack = (new Error()).stack;
                     throw err;
@@ -388,7 +401,7 @@ const parser = (() => {
             }
         };
 
-        var symbol = function (id, bp) {
+        var symbol = function (id: string, bp?: number): SymbolNode {
             var s = symbol_table[id];
             bp = bp || 0;
             if (s) {
@@ -404,7 +417,7 @@ const parser = (() => {
             return s;
         };
 
-        var handleError = function (err) {
+        var handleError = function (err: JsonataError): AstNode {
             if (recover) {
                 // tokenize the rest of the buffer and add it to an error token
                 err.remaining = remainingTokens();
@@ -420,7 +433,7 @@ const parser = (() => {
             }
         };
 
-        var advance = function (id, infix) {
+        var advance = function (id?: string | null, infix?: boolean): AstNode {
             if (id && node.id !== id) {
                 var code;
                 if (node.id === '(end)') {
@@ -429,7 +442,7 @@ const parser = (() => {
                 } else {
                     code = "S0202";
                 }
-                var err = {
+                var err: JsonataError = {
                     code: code,
                     position: node.position,
                     token: node.value,
@@ -452,7 +465,7 @@ const parser = (() => {
                     symbol = symbol_table["(name)"];
                     break;
                 case 'operator':
-                    symbol = symbol_table[value];
+                    symbol = symbol_table[value as string];
                     if (!symbol) {
                         return handleError({
                             code: "S0204",
@@ -489,22 +502,22 @@ const parser = (() => {
         };
 
         // Pratt's algorithm
-        var expression = function (rbp) {
-            var left;
+        var expression = function (rbp: number): AstNode {
+            var left: AstNode;
             var t = node;
             advance(null, true);
             left = t.nud();
             while (rbp < node.lbp) {
                 t = node;
                 advance();
-                left = t.led(left);
+                left = t.led!(left);
             }
             return left;
         };
 
-        var terminal = function (id) {
+        var terminal = function (id: string) {
             var s = symbol(id, 0);
-            s.nud = function () {
+            s.nud = function (this: SymbolNode): AstNode {
                 return this;
             };
         };
@@ -512,10 +525,10 @@ const parser = (() => {
         // match infix operators
         // <expression> <operator> <expression>
         // left associative
-        var infix = function (id, bp, led) {
+        var infix = function (id: string, bp?: number, led?: (this: SymbolNode, left: AstNode) => AstNode) {
             var bindingPower = bp || operators[id];
             var s = symbol(id, bindingPower);
-            s.led = led || function (left) {
+            s.led = led || function (this: SymbolNode, left: AstNode) {
                 this.lhs = left;
                 this.rhs = expression(bindingPower);
                 this.type = "binary";
@@ -527,7 +540,7 @@ const parser = (() => {
         // match infix operators
         // <expression> <operator> <expression>
         // right associative
-        var infixr = function (id, bp, led) {
+        var infixr = function (id: string, bp: number, led: (this: SymbolNode, left: AstNode) => AstNode) {
             var s = symbol(id, bp);
             s.led = led;
             return s;
@@ -535,9 +548,9 @@ const parser = (() => {
 
         // match prefix operators
         // <operator> <expression>
-        var prefix = function (id, nud) {
+        var prefix = function (id: string, nud?: (this: SymbolNode, left?: AstNode) => AstNode) {
             var s = symbol(id);
-            s.nud = nud || function () {
+            s.nud = nud || function (this: SymbolNode) {
                 this.expression = expression(70);
                 this.type = "unary";
                 return this;
@@ -579,7 +592,7 @@ const parser = (() => {
         infix("~>"); // function application
 
         // coalescing operator
-        infix("??", operators['??'], function (left) {
+        infix("??", operators['??'], function (this: SymbolNode, left: AstNode) {
             this.type = 'condition';
             this.condition = {
                 type: 'function',
@@ -592,7 +605,7 @@ const parser = (() => {
             return this;
         });
 
-        infixr("(error)", 10, function (left) {
+        infixr("(error)", 10, function (this: SymbolNode, left: AstNode) {
             this.lhs = left;
 
             this.error = node.error;
@@ -602,25 +615,25 @@ const parser = (() => {
         });
 
         // field wildcard (single level)
-        prefix('*', function () {
+        prefix('*', function (this: SymbolNode) {
             this.type = "wildcard";
             return this;
         });
 
         // descendant wildcard (multi-level)
-        prefix('**', function () {
+        prefix('**', function (this: SymbolNode) {
             this.type = "descendant";
             return this;
         });
 
         // parent operator
-        prefix('%', function () {
+        prefix('%', function (this: SymbolNode) {
             this.type = "parent";
             return this;
         });
 
         // function invocation
-        infix("(", operators['('], function (left) {
+        infix("(", operators['('], function (this: SymbolNode, left: AstNode) {
             // left is is what we are trying to invoke
             this.procedure = left;
             this.type = 'function';
@@ -643,7 +656,7 @@ const parser = (() => {
             // if the name of the function is 'function' or λ, then this is function definition (lambda function)
             if (left.type === 'name' && (left.value === 'function' || left.value === '\u03BB')) {
                 // all of the args must be VARIABLE tokens
-                this.arguments.forEach(function (arg, index) {
+                this.arguments.forEach(function (this: SymbolNode, arg: AstNode, index: number) {
                     if (arg.type !== 'variable') {
                         return handleError({
                             code: "S0208",
@@ -657,10 +670,10 @@ const parser = (() => {
                 this.type = 'lambda';
                 // is the next token a '<' - if so, parse the function signature
                 if (node.id === '<') {
-                    var sigPos = node.position;
+                    var sigPos = node.position!;
                     var depth = 1;
                     var sig = '<';
-                    while (depth > 0 && node.id !== '{' && node.id !== '(end)') {
+                    while (depth > 0 && (node.id as string) !== '{' && (node.id as string) !== '(end)') {
                         var tok = advance();
                         if (tok.id === '>') {
                             depth--;
@@ -674,8 +687,9 @@ const parser = (() => {
                         this.signature = parseSignature(sig);
                     } catch (err) {
                         // insert the position into this error
-                        err.position = sigPos + err.offset;
-                        return handleError(err);
+                        const parseError = err as JsonataError & { offset: number };
+                        parseError.position = sigPos + parseError.offset;
+                        return handleError(parseError);
                     }
                 }
                 // parse the function body
@@ -687,7 +701,7 @@ const parser = (() => {
         });
 
         // parenthesis - block expression
-        prefix("(", function () {
+        prefix("(", function (this: SymbolNode) {
             var expressions = [];
             while (node.id !== ")") {
                 expressions.push(expression(0));
@@ -703,14 +717,14 @@ const parser = (() => {
         });
 
         // array constructor
-        prefix("[", function () {
-            var a = [];
+        prefix("[", function (this: SymbolNode) {
+            var a: AstNode[] = [];
             if (node.id !== "]") {
                 for (; ;) {
                     var item = expression(0);
                     if (node.id === "..") {
                         // range operator
-                        var range = {type: "binary", value: "..", position: node.position, lhs: item};
+                        var range: AstNode = {type: "binary", value: "..", position: node.position, lhs: item};
                         advance("..");
                         range.rhs = expression(0);
                         item = range;
@@ -729,12 +743,12 @@ const parser = (() => {
         });
 
         // filter - predicate or array index
-        infix("[", operators['['], function (left) {
+        infix("[", operators['['], function (this: SymbolNode, left: AstNode) {
             if (node.id === "]") {
                 // empty predicate means maintain singleton arrays in the output
                 var step = left;
                 while (step && step.type === 'binary' && step.value === '[') {
-                    step = step.lhs;
+                    step = step.lhs as AstNode;
                 }
                 step.keepArray = true;
                 advance("]");
@@ -749,12 +763,13 @@ const parser = (() => {
         });
 
         // order-by
-        infix("^", operators['^'], function (left) {
+        infix("^", operators['^'], function (this: SymbolNode, left: AstNode) {
             advance("(");
-            var terms = [];
+            var terms: SortTerm[] = [];
             for (; ;) {
-                var term = {
-                    descending: false
+                var term: SortTerm = {
+                    descending: false,
+                    expression: undefined as unknown as AstNode
                 };
                 if (node.id === "<") {
                     // ascending sort
@@ -780,8 +795,8 @@ const parser = (() => {
             return this;
         });
 
-        var objectParser = function (left) {
-            var a = [];
+        var objectParser = function (this: SymbolNode, left?: AstNode) {
+            var a: AstPair[] = [];
             if (node.id !== "}") {
                 for (; ;) {
                     var n = expression(0);
@@ -815,7 +830,7 @@ const parser = (() => {
         infix("{", operators['{'], objectParser);
 
         // bind variable
-        infixr(":=", operators[':='], function (left) {
+        infixr(":=", operators[':='], function (this: SymbolNode, left: AstNode) {
             if (left.type !== 'variable') {
                 return handleError({
                     code: "S0212",
@@ -831,7 +846,7 @@ const parser = (() => {
         });
 
         // focus variable bind
-        infix("@", operators['@'], function (left) {
+        infix("@", operators['@'], function (this: SymbolNode, left: AstNode) {
             this.lhs = left;
             this.rhs = expression(operators['@']);
             if(this.rhs.type !== 'variable') {
@@ -847,7 +862,7 @@ const parser = (() => {
         });
 
         // index (position) variable bind
-        infix("#", operators['#'], function (left) {
+        infix("#", operators['#'], function (this: SymbolNode, left: AstNode) {
             this.lhs = left;
             this.rhs = expression(operators['#']);
             if(this.rhs.type !== 'variable') {
@@ -863,7 +878,7 @@ const parser = (() => {
         });
 
         // if/then/else ternary operator ?:
-        infix("?", operators['?'], function (left) {
+        infix("?", operators['?'], function (this: SymbolNode, left: AstNode) {
             this.type = 'condition';
             this.condition = left;
             this.then = expression(0);
@@ -876,7 +891,7 @@ const parser = (() => {
         });
 
         // elvis/default operator
-        infix("?:", operators['?:'], function (left) {
+        infix("?:", operators['?:'], function (this: SymbolNode, left: AstNode) {
             this.type = 'condition';
             // Deep-clone `left` so the condition and then branches have
             // independent AST nodes. Sharing the same reference causes
@@ -890,7 +905,7 @@ const parser = (() => {
         });
 
         // object transformer
-        prefix("|", function () {
+        prefix("|", function (this: SymbolNode) {
             this.type = 'transform';
             this.pattern = expression(0);
             advance('|');
@@ -908,24 +923,24 @@ const parser = (() => {
         // if they make a tail call.  If so, it is replaced by a thunk which will
         // be invoked by the trampoline loop during function application.
         // This enables tail-recursive functions to be written without growing the stack
-        var tailCallOptimize = function (expr) {
-            var result;
+        var tailCallOptimize = function (expr: AstNode): AstNode {
+            var result: AstNode;
             if (expr.type === 'function' && !expr.predicate) {
-                var thunk = {type: 'lambda', thunk: true, arguments: [], position: expr.position};
+                var thunk: AstNode = {type: 'lambda', thunk: true, arguments: [], position: expr.position};
                 thunk.body = expr;
                 result = thunk;
             } else if (expr.type === 'condition') {
                 // analyse both branches
-                expr.then = tailCallOptimize(expr.then);
+                expr.then = tailCallOptimize(expr.then!);
                 if (typeof expr.else !== 'undefined') {
                     expr.else = tailCallOptimize(expr.else);
                 }
                 result = expr;
             } else if (expr.type === 'block') {
                 // only the last expression in the block
-                var length = expr.expressions.length;
+                var length = expr.expressions!.length;
                 if (length > 0) {
-                    expr.expressions[length - 1] = tailCallOptimize(expr.expressions[length - 1]);
+                    expr.expressions![length - 1] = tailCallOptimize(expr.expressions![length - 1]);
                 }
                 result = expr;
             } else {
@@ -936,9 +951,9 @@ const parser = (() => {
 
         var ancestorLabel = 0;
         var ancestorIndex = 0;
-        var ancestry = [];
+        var ancestry: AncestryEntry[] = [];
 
-        var seekParent = function (node, slot) {
+        var seekParent = function (node: AstNode, slot: Slot): Slot {
             switch (node.type) {
                 case 'name':
                 case 'wildcard':
@@ -959,19 +974,19 @@ const parser = (() => {
                     break;
                 case 'block':
                     // look in last expression in the block
-                    if(node.expressions.length > 0) {
+                    if(node.expressions!.length > 0) {
                         node.tuple = true;
-                        slot = seekParent(node.expressions[node.expressions.length - 1], slot);
+                        slot = seekParent(node.expressions![node.expressions!.length - 1], slot);
                     }
                     break;
                 case 'path':
                     // last step in path
                     node.tuple = true;
-                    var index = node.steps.length - 1;
-                    slot = seekParent(node.steps[index--], slot);
+                    var index = node.steps!.length - 1;
+                    slot = seekParent(node.steps![index--], slot);
                     while (slot.level > 0 && index >= 0) {
                         // check previous steps
-                        slot = seekParent(node.steps[index--], slot);
+                        slot = seekParent(node.steps![index--], slot);
                     }
                     break;
                 default:
@@ -985,11 +1000,11 @@ const parser = (() => {
             return slot;
         };
 
-        var pushAncestry = function(result, value) {
+        var pushAncestry = function(result: AstNode, value: AstNode): void {
             if(typeof value.seekingParent !== 'undefined' || value.type === 'parent') {
-                var slots = (typeof value.seekingParent !== 'undefined') ? value.seekingParent : [];
+                var slots: Slot[] = (typeof value.seekingParent !== 'undefined') ? value.seekingParent : [];
                 if (value.type === 'parent') {
-                    slots.push(value.slot);
+                    slots.push(value.slot!);
                 }
                 if(typeof result.seekingParent === 'undefined') {
                     result.seekingParent = slots;
@@ -999,16 +1014,16 @@ const parser = (() => {
             }
         };
 
-        var resolveAncestry = function(path) {
-            var index = path.steps.length - 1;
-            var laststep = path.steps[index];
+        var resolveAncestry = function(path: AstNode): void {
+            var index = path.steps!.length - 1;
+            var laststep = path.steps![index];
             var slots = (typeof laststep.seekingParent !== 'undefined') ? laststep.seekingParent : [];
             if (laststep.type === 'parent') {
-                slots.push(laststep.slot);
+                slots.push(laststep.slot!);
             }
             for(var is = 0; is < slots.length; is++) {
                 var slot = slots[is];
-                index = path.steps.length - 2;
+                index = path.steps!.length - 2;
                 while (slot.level > 0) {
                     if (index < 0) {
                         if(typeof path.seekingParent === 'undefined') {
@@ -1019,10 +1034,10 @@ const parser = (() => {
                         break;
                     }
                     // try previous step
-                    var step = path.steps[index--];
+                    var step = path.steps![index--];
                     // multiple contiguous steps that bind the focus should be skipped
-                    while(index >= 0 && step.focus && path.steps[index].focus) {
-                        step = path.steps[index--];
+                    while(index >= 0 && step.focus && path.steps![index].focus) {
+                        step = path.steps![index--];
                     }
                     slot = seekParent(step, slot);
                 }
@@ -1035,13 +1050,13 @@ const parser = (() => {
         // This includes flattening the parts of the AST representing location paths,
         // converting them to arrays of steps which in turn may contain arrays of predicates.
         // following this, nodes containing '.' and '[' should be eliminated from the AST.
-        var processAST = function (expr) {
-            var result;
+        var processAST = function (expr: AstNode): AstNode {
+            var result: AstNode;
             switch (expr.type) {
                 case 'binary':
                     switch (expr.value) {
                         case '.':
-                            var lstep = processAST(expr.lhs);
+                            var lstep = processAST(expr.lhs as AstNode);
 
                             if (lstep.type === 'path') {
                                 result = lstep;
@@ -1049,20 +1064,20 @@ const parser = (() => {
                                 result = {type: 'path', steps: [lstep]};
                             }
                             if(lstep.type === 'parent') {
-                                result.seekingParent = [lstep.slot];
+                                result.seekingParent = [lstep.slot!];
                             }
-                            var rest = processAST(expr.rhs);
+                            var rest = processAST(expr.rhs as AstNode);
                             if (rest.type === 'path') {
-                                Array.prototype.push.apply(result.steps, rest.steps);
+                                Array.prototype.push.apply(result.steps, rest.steps!);
                             } else {
                                 if(typeof rest.predicate !== 'undefined') {
                                     rest.stages = rest.predicate;
                                     delete rest.predicate;
                                 }
-                                result.steps.push(rest);
+                                result.steps!.push(rest);
                             }
                             // any steps within a path that are string literals, should be changed to 'name'
-                            result.steps.filter(function (step) {
+                            result.steps!.filter(function (step: AstNode) {
                                 if (step.type === 'number' || step.type === 'value') {
                                     // don't allow steps to be numbers or the values true/false/null
                                     throw {
@@ -1073,22 +1088,22 @@ const parser = (() => {
                                     };
                                 }
                                 return step.type === 'string';
-                            }).forEach(function (lit) {
+                            }).forEach(function (lit: AstNode) {
                                 lit.type = 'name';
                             });
                             // any step that signals keeping a singleton array, should be flagged on the path
-                            if (result.steps.filter(function (step) {
+                            if (result.steps!.filter(function (step: AstNode) {
                                 return step.keepArray === true;
                             }).length > 0) {
                                 result.keepSingletonArray = true;
                             }
                             // if first step is a path constructor, flag it for special handling
-                            var firststep = result.steps[0];
+                            var firststep = result.steps![0];
                             if (firststep.type === 'unary' && firststep.value === '[') {
                                 firststep.consarray = true;
                             }
                             // if the last step is an array constructor, flag it so it doesn't flatten
-                            var laststep = result.steps[result.steps.length - 1];
+                            var laststep = result.steps![result.steps!.length - 1];
                             if (laststep.type === 'unary' && laststep.value === '[') {
                                 laststep.consarray = true;
                             }
@@ -1098,11 +1113,11 @@ const parser = (() => {
                             // predicated step
                             // LHS is a step or a predicated step
                             // RHS is the predicate expr
-                            result = processAST(expr.lhs);
+                            result = processAST(expr.lhs as AstNode);
                             var step = result;
                             var type = 'predicate';
                             if (result.type === 'path') {
-                                step = result.steps[result.steps.length - 1];
+                                step = result.steps![result.steps!.length - 1];
                                 type = 'stages';
                             }
                             if (typeof step.group !== 'undefined') {
@@ -1112,12 +1127,18 @@ const parser = (() => {
                                     position: expr.position
                                 };
                             }
-                            if (typeof step[type] === 'undefined') {
-                                step[type] = [];
+                            if (type === 'predicate') {
+                                if (typeof step.predicate === 'undefined') {
+                                    step.predicate = [];
+                                }
+                            } else {
+                                if (typeof step.stages === 'undefined') {
+                                    step.stages = [];
+                                }
                             }
-                            var predicate = processAST(expr.rhs);
+                            var predicate = processAST(expr.rhs as AstNode);
                             if(typeof predicate.seekingParent !== 'undefined') {
-                                predicate.seekingParent.forEach(slot => {
+                                predicate.seekingParent!.forEach((slot: Slot) => {
                                     if(slot.level === 1) {
                                         seekParent(step, slot);
                                     } else {
@@ -1126,13 +1147,17 @@ const parser = (() => {
                                 });
                                 pushAncestry(step, predicate);
                             }
-                            step[type].push({type: 'filter', expr: predicate, position: expr.position});
+                            if (type === 'predicate') {
+                                step.predicate!.push({type: 'filter', expr: predicate, position: expr.position});
+                            } else {
+                                step.stages!.push({type: 'filter', expr: predicate, position: expr.position});
+                            }
                             break;
                         case '{':
                             // group-by
                             // LHS is a step or a predicated step
                             // RHS is the object constructor expr
-                            result = processAST(expr.lhs);
+                            result = processAST(expr.lhs as AstNode);
                             if (typeof result.group !== 'undefined') {
                                 throw {
                                     code: "S0210",
@@ -1142,7 +1167,7 @@ const parser = (() => {
                             }
                             // object constructor - process each pair
                             result.group = {
-                                lhs: expr.rhs.map(function (pair) {
+                                lhs: (expr.rhs as AstPair[]).map(function (pair: AstPair): AstPair {
                                     return [processAST(pair[0]), processAST(pair[1])];
                                 }),
                                 position: expr.position
@@ -1152,12 +1177,12 @@ const parser = (() => {
                             // order-by
                             // LHS is the array to be ordered
                             // RHS defines the terms
-                            result = processAST(expr.lhs);
+                            result = processAST(expr.lhs as AstNode);
                             if (result.type !== 'path') {
                                 result = {type: 'path', steps: [result]};
                             }
-                            var sortStep = {type: 'sort', position: expr.position};
-                            sortStep.terms = expr.rhs.map(function (terms) {
+                            var sortStep: AstNode = {type: 'sort', position: expr.position};
+                            sortStep.terms = (expr.rhs as SortTerm[]).map(function (terms: SortTerm): SortTerm {
                                 var expression = processAST(terms.expression);
                                 pushAncestry(sortStep, expression);
                                 return {
@@ -1165,20 +1190,20 @@ const parser = (() => {
                                     expression: expression
                                 };
                             });
-                            result.steps.push(sortStep);
+                            result.steps!.push(sortStep);
                             resolveAncestry(result);
                             break;
                         case ':=':
                             result = {type: 'bind', value: expr.value, position: expr.position};
-                            result.lhs = processAST(expr.lhs);
-                            result.rhs = processAST(expr.rhs);
-                            pushAncestry(result, result.rhs);
+                            result.lhs = processAST(expr.lhs as AstNode);
+                            result.rhs = processAST(expr.rhs as AstNode);
+                            pushAncestry(result, result.rhs as AstNode);
                             break;
                         case '@':
-                            result = processAST(expr.lhs);
+                            result = processAST(expr.lhs as AstNode);
                             step = result;
                             if (result.type === 'path') {
-                                step = result.steps[result.steps.length - 1];
+                                step = result.steps![result.steps!.length - 1];
                             }
                             // throw error if there are any predicates defined at this point
                             // at this point the only type of stages can be predicates
@@ -1200,14 +1225,14 @@ const parser = (() => {
                             if(expr.keepArray) {
                                 step.keepArray = true;
                             }
-                            step.focus = expr.rhs.value;
+                            step.focus = (expr.rhs as AstNode).value as number;
                             step.tuple = true;
                             break;
                         case '#':
-                            result = processAST(expr.lhs);
+                            result = processAST(expr.lhs as AstNode);
                             step = result;
                             if (result.type === 'path') {
-                                step = result.steps[result.steps.length - 1];
+                                step = result.steps![result.steps!.length - 1];
                             } else {
                                 result = {type: 'path', steps: [result]};
                                 if (typeof step.predicate !== 'undefined') {
@@ -1216,38 +1241,38 @@ const parser = (() => {
                                 }
                             }
                             if (typeof step.stages === 'undefined') {
-                                step.index = expr.rhs.value;
+                                step.index = (expr.rhs as AstNode).value as number;
                             } else {
-                                step.stages.push({type: 'index', value: expr.rhs.value, position: expr.position});
+                                step.stages!.push({type: 'index', value: (expr.rhs as AstNode).value, position: expr.position});
                             }
                             step.tuple = true;
                             break;
                         case '~>':
                             result = {type: 'apply', value: expr.value, position: expr.position};
-                            result.lhs = processAST(expr.lhs);
-                            result.rhs = processAST(expr.rhs);
-                            result.keepArray = result.lhs.keepArray || result.rhs.keepArray;
+                            result.lhs = processAST(expr.lhs as AstNode);
+                            result.rhs = processAST(expr.rhs as AstNode);
+                            result.keepArray = (result.lhs as AstNode).keepArray || (result.rhs as AstNode).keepArray;
                             break;
                         default:
                             result = {type: expr.type, value: expr.value, position: expr.position};
-                            result.lhs = processAST(expr.lhs);
-                            result.rhs = processAST(expr.rhs);
-                            pushAncestry(result, result.lhs);
-                            pushAncestry(result, result.rhs);
+                            result.lhs = processAST(expr.lhs as AstNode);
+                            result.rhs = processAST(expr.rhs as AstNode);
+                            pushAncestry(result, result.lhs as AstNode);
+                            pushAncestry(result, result.rhs as AstNode);
                     }
                     break;
                 case 'unary':
                     result = {type: expr.type, value: expr.value, position: expr.position};
                     if (expr.value === '[') {
                         // array constructor - process each item
-                        result.expressions = expr.expressions.map(function (item) {
+                        result.expressions = expr.expressions!.map(function (item: AstNode) {
                             var value = processAST(item);
                             pushAncestry(result, value);
                             return value;
                         });
                     } else if (expr.value === '{') {
                         // object constructor - process each pair
-                        result.lhs = expr.lhs.map(function (pair) {
+                        result.lhs = (expr.lhs as AstPair[]).map(function (pair: AstPair): AstPair {
                             var key = processAST(pair[0]);
                             pushAncestry(result, key);
                             var value = processAST(pair[1]);
@@ -1256,25 +1281,25 @@ const parser = (() => {
                         });
                     } else {
                         // all other unary expressions - just process the expression
-                        result.expression = processAST(expr.expression);
+                        result.expression = processAST(expr.expression!);
                         // if unary minus on a number, then pre-process
                         if (expr.value === '-' && result.expression.type === 'number') {
                             result = result.expression;
-                            result.value = -result.value;
+                            result.value = -(result.value as number);
                         } else {
-                            pushAncestry(result, result.expression);
+                            pushAncestry(result, result.expression!);
                         }
                     }
                     break;
                 case 'function':
                 case 'partial':
                     result = {type: expr.type, name: expr.name, value: expr.value, position: expr.position};
-                    result.arguments = expr.arguments.map(function (arg) {
+                    result.arguments = expr.arguments!.map(function (arg: AstNode) {
                         var argAST = processAST(arg);
                         pushAncestry(result, argAST);
                         return argAST;
                     });
-                    result.procedure = processAST(expr.procedure);
+                    result.procedure = processAST(expr.procedure!);
                     break;
                 case 'lambda':
                     result = {
@@ -1283,14 +1308,14 @@ const parser = (() => {
                         signature: expr.signature,
                         position: expr.position
                     };
-                    var body = processAST(expr.body);
+                    var body = processAST(expr.body!);
                     result.body = tailCallOptimize(body);
                     break;
                 case 'condition':
                     result = {type: expr.type, position: expr.position};
-                    result.condition = processAST(expr.condition);
+                    result.condition = processAST(expr.condition!);
                     pushAncestry(result, result.condition);
-                    result.then = processAST(expr.then);
+                    result.then = processAST(expr.then!);
                     pushAncestry(result, result.then);
                     if (typeof expr.else !== 'undefined') {
                         result.else = processAST(expr.else);
@@ -1299,8 +1324,8 @@ const parser = (() => {
                     break;
                 case 'transform':
                     result = {type: expr.type, position: expr.position};
-                    result.pattern = processAST(expr.pattern);
-                    result.update = processAST(expr.update);
+                    result.pattern = processAST(expr.pattern!);
+                    result.update = processAST(expr.update!);
                     if (typeof expr.delete !== 'undefined') {
                         result.delete = processAST(expr.delete);
                     }
@@ -1308,10 +1333,10 @@ const parser = (() => {
                 case 'block':
                     result = {type: expr.type, position: expr.position};
                     // array of expressions - process each one
-                    result.expressions = expr.expressions.map(function (item) {
+                    result.expressions = expr.expressions!.map(function (item: AstNode) {
                         var part = processAST(item);
                         pushAncestry(result, part);
-                        if (part.consarray || (part.type === 'path' && part.steps[0].consarray)) {
+                        if (part.consarray || (part.type === 'path' && part.steps![0].consarray)) {
                             result.consarray = true;
                         }
                         return part;
@@ -1327,7 +1352,7 @@ const parser = (() => {
                     break;
                 case 'parent':
                     result = {type: 'parent', slot: { label: '!' + ancestorLabel++, level: 1, index: ancestorIndex++ } };
-                    ancestry.push(result);
+                    ancestry.push(result as AncestryEntry);
                     break;
                 case 'string':
                 case 'number':
@@ -1358,7 +1383,7 @@ const parser = (() => {
                 case 'error':
                     result = expr;
                     if (expr.lhs) {
-                        result = processAST(expr.lhs);
+                        result = processAST(expr.lhs as AstNode);
                     }
                     break;
                 default:
@@ -1367,7 +1392,7 @@ const parser = (() => {
                     if (expr.id === '(end)') {
                         code = "S0207";
                     }
-                    var err = {
+                    var err: JsonataError = {
                         code: code,
                         position: expr.position,
                         token: expr.value
@@ -1392,7 +1417,7 @@ const parser = (() => {
         // parse the tokens
         var expr = expression(0);
         if (node.id !== '(end)') {
-            var err = {
+            var err: JsonataError = {
                 code: "S0201",
                 position: node.position,
                 token: node.value
@@ -1420,4 +1445,4 @@ const parser = (() => {
     return parser;
 })();
 
-module.exports = parser;
+export = parser;

@@ -12,7 +12,7 @@ const utils = (() => {
      * @param {float} n - number to evaluate
      * @returns {boolean} True if n is a finite number
      */
-    function isNumeric(n) {
+    function isNumeric(n: unknown): n is number {
         var isNum = false;
         if(typeof n === 'number') {
             isNum = !isNaN(n);
@@ -32,7 +32,7 @@ const utils = (() => {
      * @param {*} arg - the item to test
      * @returns {boolean} True if arg is an array of strings
      */
-    function isArrayOfStrings(arg) {
+    function isArrayOfStrings(arg: unknown): arg is string[] {
         var result = false;
         /* istanbul ignore else */
         if(Array.isArray(arg)) {
@@ -46,7 +46,7 @@ const utils = (() => {
      * @param {*} arg - the item to test
      * @returns {boolean} True if arg is an array of numbers
      */
-    function isArrayOfNumbers(arg) {
+    function isArrayOfNumbers(arg: unknown): arg is number[] {
         var result = false;
         if(Array.isArray(arg)) {
             result = (arg.filter(function(item){return !isNumeric(item);}).length === 0);
@@ -59,8 +59,8 @@ const utils = (() => {
      * @param {*} value the value to test
      * @returns {boolean} true if it's a sequence
      */
-    function isSequence(value) {
-        return value.sequence === true && Array.isArray(value);
+    function isSequence(value: JsonataValue): value is JsonataSequence {
+        return (value as JsonataSequence).sequence === true && Array.isArray(value);
     }
 
     /**
@@ -68,8 +68,8 @@ const utils = (() => {
      * @param {Object} arg - expression to test
      * @returns {boolean} - true if it is a function (lambda or built-in)
      */
-    function isFunction(arg) {
-        return ((arg && (arg._jsonata_function === true || arg._jsonata_lambda === true)) || typeof arg === 'function');
+    function isFunction(arg: JsonataValue): arg is JsonataFunction {
+        return (((arg as JsonataBuiltin | undefined) && ((arg as JsonataBuiltin)._jsonata_function === true || (arg as JsonataLambda)._jsonata_lambda === true)) || typeof arg === 'function') as boolean;
     }
 
     /**
@@ -77,10 +77,10 @@ const utils = (() => {
      * @param {*} func - the function
      * @returns {*} - the arity
      */
-    function getFunctionArity(func) {
+    function getFunctionArity(func: JsonataFunction): number {
         var arity = typeof func.arity === 'number' ? func.arity :
-            typeof func.implementation === 'function' ? func.implementation.length :
-                typeof func.length === 'number' ? func.length : func.arguments.length;
+            typeof (func as JsonataBuiltin).implementation === 'function' ? (func as JsonataBuiltin).implementation.length :
+                typeof (func as unknown as { length?: number }).length === 'number' ? (func as unknown as { length: number }).length : (func as JsonataLambda).arguments.length;
         return arity;
     }
 
@@ -89,8 +89,8 @@ const utils = (() => {
      * @param {*} arg - the value to test
      * @returns {boolean} - true if it is a lambda function
      */
-    function isLambda(arg) {
-        return arg && arg._jsonata_lambda === true;
+    function isLambda(arg: JsonataValue): arg is JsonataLambda {
+        return (arg && (arg as JsonataLambda)._jsonata_lambda === true) as boolean;
     }
 
     // istanbul ignore next
@@ -100,13 +100,13 @@ const utils = (() => {
      * @param {Object} arg - expression to test
      * @returns {boolean} - true if it is iterable
      */
-    function isIterable(arg) {
+    function isIterable(arg: unknown): arg is Iterator<JsonataValue> {
         return (
             typeof arg === 'object' &&
             arg !== null &&
             iteratorSymbol in arg &&
             'next' in arg &&
-            typeof arg.next === 'function'
+            typeof (arg as Iterator<JsonataValue>).next === 'function'
         );
     }
 
@@ -116,7 +116,7 @@ const utils = (() => {
      * @param {*} rhs second value
      * @returns {boolean} true if they are deep equal
      */
-    function isDeepEqual(lhs, rhs) {
+    function isDeepEqual(lhs: JsonataValue, rhs: JsonataValue): boolean {
         if (lhs === rhs) {
             return true;
         }
@@ -152,7 +152,7 @@ const utils = (() => {
             // must have the same values
             for(ii=0; ii < lkeys.length; ii++) {
                 var key = lkeys[ii];
-                if(!isDeepEqual(lhs[key], rhs[key])) {
+                if(!isDeepEqual((lhs as JsonataObject)[key], (rhs as JsonataObject)[key])) {
                     return false;
                 }
             }
@@ -165,12 +165,12 @@ const utils = (() => {
      * @param {Object} arg - expression to test
      * @returns {boolean} - true if it is a promise
      */
-    function isPromise(arg) {
+    function isPromise(arg: unknown): arg is Promise<JsonataValue> {
         return (
             typeof arg === 'object' &&
                 arg !== null &&
                 'then' in arg &&
-                typeof arg.then === 'function'
+                typeof (arg as Promise<JsonataValue>).then === 'function'
         );
     }
 
@@ -179,8 +179,8 @@ const utils = (() => {
      * @param {string} str - the input string
      * @returns {Array} - the array of characters
      */
-    function stringToArray(str) {
-        var arr = [];
+    function stringToArray(str: string): string[] {
+        var arr: string[] = [];
         for (let char of str) {
             arr.push(char);
         }
@@ -192,7 +192,7 @@ const utils = (() => {
      * @param {Object} arg - the object to inspect
      * @returns {Array} - the keys (property names) of the object
      */
-    function keys(arg) {
+    function keys(arg: JsonataValue): string[] {
         return typeof arg === 'object' && arg !== null ? Object.keys(arg) : [];
     }
 
@@ -212,4 +212,4 @@ const utils = (() => {
     };
 })();
 
-module.exports = utils;
+export = utils;

@@ -9,11 +9,71 @@
  * @description JSON query and transformation language
  */
 
-var datetime = require('./datetime');
-var fn = require('./functions');
-var utils = require('./utils');
-var parser = require('./parser');
-var parseSignature = require('./signature');
+import datetime = require('./datetime');
+import fn = require('./functions');
+import utils = require('./utils');
+import parser = require('./parser');
+import parseSignature = require('./signature');
+
+/** The expression object the factory returns: the consumer surface of the package. */
+interface JsonataExpression {
+    evaluate(input: JsonataValue, bindings?: JsonataObject, callback?: (err: JsonataError | null, result?: JsonataValue) => void): Promise<JsonataValue>;
+    assign(name: string, value: JsonataValue): void;
+    registerFunction(name: string, implementation: FunctionImplementation, signature?: string): void;
+    ast(): AstNode;
+    errors(): JsonataError[] | undefined;
+}
+
+/** The callable factory, with the parser attached for legacy consumers. */
+interface JsonataFactory {
+    (expr: string, options?: JsonataOptions): JsonataExpression;
+    parser: (source: string, recover?: boolean) => AstNode;
+}
+
+// ---- evaluator type model -----------------------------------------------
+// The pieces the shared model in globals.d.ts leaves generic: a frame that
+// carries the evaluation counters and guardrails, the entry/exit hooks bound
+// under well-known symbols, and the group-by node the parser attaches to a step.
+
+/** A frame that carries the evaluation depth counter and guardrails. */
+interface ExecutionEnvironment extends Environment {
+    depth: number;
+    guardrails(): void;
+    base: ExecutionEnvironment;
+}
+
+/** An entry/exit hook bound in the environment under a well-known symbol. */
+type EvaluateCallback = (expr: AstNode, input: JsonataValue, environment: Environment, result?: JsonataValue) => JsonataValue | Promise<JsonataValue>;
+
+/** A group-by expression: the key/value pair list the parser attaches to a step. */
+interface GroupExpression {
+    lhs: AstPair[];
+    position?: number;
+}
+
+/** A tuple object in a tuple stream: it always carries the context under `@`. */
+interface TupleObject extends JsonataObject {
+    '@'?: JsonataValue;
+}
+
+/** One match of a prepared regular expression, with a lazy `next` iterator. */
+interface RegexMatch {
+    match: string;
+    start: number;
+    end: number;
+    groups: string[];
+    next?: () => RegexMatch | undefined;
+}
+
+/** An evaluated argument, or an unbound `?` placeholder AST node. */
+type PartialArgument = JsonataValue | AstNode;
+
+/** A frame while it is being built: the chain root and sequence helpers are filled in later. */
+interface Frame extends Omit<Environment, 'base' | 'createSequence' | 'isSequence'> {
+    base?: Environment;
+    createSequence?: Environment['createSequence'];
+    isSequence?: Environment['isSequence'];
+}
 
 /**
  * jsonata
@@ -46,12 +106,12 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluate(expr, input, environment) {
-        var result;
+    async function evaluate(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
 
-        environment.base.depth++;
-        environment.base.guardrails();
-        var entryCallback = environment.lookup(Symbol.for('jsonata.__evaluate_entry'));
+        (environment.base as ExecutionEnvironment).depth++;
+        (environment.base as ExecutionEnvironment).guardrails();
+        var entryCallback = (environment.lookup as (name: symbol) => unknown)(Symbol.for('jsonata.__evaluate_entry')) as EvaluateCallback | undefined;
         if(entryCallback) {
             await entryCallback(expr, input, environment);
         }
@@ -81,7 +141,7 @@ var jsonata = (function() {
                 result = evaluateDescendants(expr, input, environment);
                 break;
             case 'parent':
-                result = environment.lookup(expr.slot.label);
+                result = environment.lookup(expr.slot!.label);
                 break;
             case 'condition':
                 result = await evaluateCondition(expr, input, environment);
@@ -116,16 +176,16 @@ var jsonata = (function() {
         }
 
         if (Object.prototype.hasOwnProperty.call(expr, 'predicate')) {
-            for(var ii = 0; ii < expr.predicate.length; ii++) {
-                result = await evaluateFilter(expr.predicate[ii].expr, result, environment);
+            for(var ii = 0; ii < expr.predicate!.length; ii++) {
+                result = await evaluateFilter(expr.predicate![ii].expr!, result, environment);
             }
         }
 
         if (expr.type !== 'path' && Object.prototype.hasOwnProperty.call(expr, 'group')) {
-            result = await evaluateGroupExpression(expr.group, result, environment);
+            result = await evaluateGroupExpression(expr.group!, result, environment);
         }
 
-        var exitCallback = environment.lookup(Symbol.for('jsonata.__evaluate_exit'));
+        var exitCallback = (environment.lookup as (name: symbol) => unknown)(Symbol.for('jsonata.__evaluate_exit')) as EvaluateCallback | undefined;
         if(exitCallback) {
             await exitCallback(expr, input, environment, result);
         }
@@ -142,7 +202,7 @@ var jsonata = (function() {
 
         }
 
-        environment.base.depth--;
+        (environment.base as ExecutionEnvironment).depth--;
 
         return result;
     }
@@ -154,25 +214,25 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluatePath(expr, input, environment) {
-        var inputSequence;
+    async function evaluatePath(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var inputSequence: JsonataSequence;
         // expr is an array of steps
         // if the first step is a variable reference ($...), including root reference ($$),
         //   then the path is absolute rather than relative
-        if (Array.isArray(input) && expr.steps[0].type !== 'variable') {
-            inputSequence = input;
+        if (Array.isArray(input) && expr.steps![0].type !== 'variable') {
+            inputSequence = input as JsonataSequence;
         } else {
             // if input is not an array, make it so
             inputSequence = environment.base.createSequence(input);
         }
 
-        var resultSequence;
+        var resultSequence: JsonataSequence | undefined;
         var isTupleStream = false;
-        var tupleBindings = undefined;
+        var tupleBindings: JsonataSequence | undefined = undefined;
 
         // evaluate each step in turn
-        for(var ii = 0; ii < expr.steps.length; ii++) {
-            var step = expr.steps[ii];
+        for(var ii = 0; ii < expr.steps!.length; ii++) {
+            var step = expr.steps![ii];
 
             if(step.tuple) {
                 isTupleStream = true;
@@ -180,12 +240,12 @@ var jsonata = (function() {
 
             // if the first step is an explicit array constructor, then just evaluate that (i.e. don't iterate over a context array)
             if(ii === 0 && step.consarray) {
-                resultSequence = await evaluate(step, inputSequence, environment);
+                resultSequence = await evaluate(step, inputSequence, environment) as JsonataSequence;
             } else {
                 if(isTupleStream) {
                     tupleBindings = await evaluateTupleStep(step, inputSequence, tupleBindings, environment);
                 } else {
-                    resultSequence = await evaluateStep(step, inputSequence, environment, ii === expr.steps.length - 1);
+                    resultSequence = await evaluateStep(step, inputSequence, environment, ii === expr.steps!.length - 1);
                 }
             }
 
@@ -194,7 +254,7 @@ var jsonata = (function() {
             }
 
             if(typeof step.focus === 'undefined') {
-                inputSequence = resultSequence;
+                inputSequence = resultSequence!;
             }
 
         }
@@ -205,28 +265,29 @@ var jsonata = (function() {
                 resultSequence = tupleBindings;
             } else {
                 resultSequence = environment.base.createSequence();
-                for (ii = 0; ii < tupleBindings.length; ii++) {
-                    resultSequence.push(tupleBindings[ii]['@']);
+                for (ii = 0; ii < tupleBindings!.length; ii++) {
+                    resultSequence.push((tupleBindings![ii] as JsonataObject)['@']);
                 }
             }
         }
 
         if(expr.keepSingletonArray) {
             // if the array is explicitly constructed in the expression and marked to promote singleton sequences to array
-            if(Array.isArray(resultSequence) && resultSequence.cons && !resultSequence.sequence) {
-                resultSequence = environment.base.createSequence(resultSequence);
+            var rs = resultSequence!;
+            if(Array.isArray(resultSequence) && rs.cons && !rs.sequence) {
+                resultSequence = environment.base.createSequence(resultSequence!);
             }
-            resultSequence.keepSingleton = true;
+            resultSequence!.keepSingleton = true;
         }
 
         if (Object.prototype.hasOwnProperty.call(expr, 'group')) {
-            resultSequence = await evaluateGroupExpression(expr.group, isTupleStream ? tupleBindings : resultSequence, environment)
+            resultSequence = await evaluateGroupExpression(expr.group!, isTupleStream ? tupleBindings! : resultSequence!, environment) as JsonataSequence;
         }
 
         return resultSequence;
     }
 
-    function createFrameFromTuple(environment, tuple) {
+    function createFrameFromTuple(environment: Environment, tuple: JsonataObject): Environment {
         var frame = createFrame(environment);
         for(const prop of utils.keys(tuple)) {
             frame.bind(prop, tuple[prop]);
@@ -242,8 +303,8 @@ var jsonata = (function() {
      * @param {boolean} lastStep - flag the last step in a path
      * @returns {*} Evaluated input data
      */
-    async function evaluateStep(expr, input, environment, lastStep) {
-        var result;
+    async function evaluateStep(expr: AstNode, input: JsonataSequence, environment: Environment, lastStep: boolean): Promise<JsonataSequence> {
+        var result: JsonataSequence;
         if(expr.type === 'sort') {
              result = await evaluateSortExpression(expr, input, environment);
              if(expr.stages) {
@@ -255,10 +316,10 @@ var jsonata = (function() {
         result = environment.base.createSequence();
 
         for(var ii = 0; ii < input.length; ii++) {
-            var res = await evaluate(expr, input[ii], environment);
+            var res: JsonataValue = await evaluate(expr, input[ii], environment);
             if(expr.stages) {
                 for(var ss = 0; ss < expr.stages.length; ss++) {
-                    res = await evaluateFilter(expr.stages[ss].expr, res, environment);
+                    res = await evaluateFilter(expr.stages![ss].expr!, res, environment);
                 }
             }
             if(typeof res !== 'undefined') {
@@ -266,18 +327,19 @@ var jsonata = (function() {
             }
         }
 
-        var resultSequence = environment.base.createSequence();
+        var resultSequence: JsonataSequence = environment.base.createSequence();
         if(lastStep && result.length === 1 && Array.isArray(result[0]) && !isSequence(result[0])) {
-            resultSequence = result[0];
+            resultSequence = result[0] as JsonataSequence;
         } else {
             // flatten the sequence
-            Array.prototype.forEach.call(result, function(res) {
-                if (!Array.isArray(res) || res.cons) {
+            Array.prototype.forEach.call(result, function(res: JsonataValue) {
+                var resAny = res as JsonataSequence;
+                if (!Array.isArray(res) || resAny.cons) {
                     // it's not an array - just push into the result sequence
                     resultSequence.push(res);
                 } else {
                     // res is a sequence - flatten it into the parent sequence
-                    Array.prototype.forEach.call(res, val => resultSequence.push(val));
+                    Array.prototype.forEach.call(res, (val: JsonataValue) => resultSequence.push(val));
                 }
             });
         }
@@ -285,18 +347,18 @@ var jsonata = (function() {
         return resultSequence;
     }
 
-    async function evaluateStages(stages, input, environment) {
-        var result = input;
+    async function evaluateStages(stages: AstNode[], input: JsonataSequence, environment: Environment): Promise<JsonataSequence> {
+        var result: JsonataSequence = input;
         for(var ss = 0; ss < stages.length; ss++) {
             var stage = stages[ss];
             switch(stage.type) {
                 case 'filter':
-                    result = await evaluateFilter(stage.expr, result, environment);
+                    result = await evaluateFilter(stage.expr!, result, environment);
                     break;
                 case 'index':
                     for(var ee = 0; ee < result.length; ee++) {
-                        var tuple = result[ee];
-                        tuple[stage.value] = ee;
+                        var tuple = result[ee] as JsonataObject;
+                        tuple[stage.value as string] = ee;
                     }
                     break;
             }
@@ -312,8 +374,8 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateTupleStep(expr, input, tupleBindings, environment) {
-        var result;
+    async function evaluateTupleStep(expr: AstNode, input: JsonataSequence, tupleBindings: JsonataSequence | undefined, environment: Environment): Promise<JsonataSequence> {
+        var result: JsonataSequence;
         if(expr.type === 'sort') {
             if(tupleBindings) {
                 result = await evaluateSortExpression(expr, tupleBindings, environment);
@@ -322,8 +384,8 @@ var jsonata = (function() {
                 result = environment.base.createSequence();
                 result.tupleStream = true;
                 for(var ss = 0; ss < sorted.length; ss++) {
-                    var tuple = {'@': sorted[ss]};
-                    tuple[expr.index] = ss;
+                    var tuple: JsonataObject = {'@': sorted[ss]};
+                    tuple[expr.index!] = ss;
                     result.push(tuple);
                 }
             }
@@ -335,14 +397,14 @@ var jsonata = (function() {
 
         result = environment.base.createSequence();
         result.tupleStream = true;
-        var stepEnv = environment;
+        var stepEnv: Environment = environment;
         if(tupleBindings === undefined) {
-            tupleBindings = input.map(item => { return {'@': item} });
+            tupleBindings = input.map((item: JsonataValue) => { return {'@': item} });
         }
 
         for(var ee = 0; ee < tupleBindings.length; ee++) {
-            stepEnv = createFrameFromTuple(environment, tupleBindings[ee]);
-            var res = await evaluate(expr, tupleBindings[ee]['@'], stepEnv);
+            stepEnv = createFrameFromTuple(environment, tupleBindings[ee] as JsonataObject);
+            var res: JsonataValue = await evaluate(expr, (tupleBindings[ee] as JsonataObject)['@'], stepEnv);
             // res is the binding sequence for the output tuple stream
             if(typeof res !== 'undefined') {
                 if (!Array.isArray(res)) {
@@ -351,12 +413,12 @@ var jsonata = (function() {
                 for (var bb = 0; bb < res.length; bb++) {
                     tuple = Object.create(null);
                     Object.assign(tuple, tupleBindings[ee]);
-                    if(res.tupleStream) {
+                    if((res as JsonataSequence).tupleStream) {
                         Object.assign(tuple, res[bb]);
                     } else {
                         if (expr.focus) {
                             tuple[expr.focus] = res[bb];
-                            tuple['@'] = tupleBindings[ee]['@'];
+                            tuple['@'] = (tupleBindings[ee] as JsonataObject)['@'];
                         } else {
                             tuple['@'] = res[bb];
                         }
@@ -364,7 +426,7 @@ var jsonata = (function() {
                             tuple[expr.index] = bb;
                         }
                         if (expr.ancestor) {
-                            tuple[expr.ancestor.label] = tupleBindings[ee]['@'];
+                            tuple[expr.ancestor.label] = (tupleBindings[ee] as JsonataObject)['@'];
                         }
                     }
                     result.push(tuple);
@@ -386,21 +448,21 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Result after applying predicates
      */
-    async function evaluateFilter(predicate, input, environment) {
+    async function evaluateFilter(predicate: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataSequence> {
         var results = environment.base.createSequence();
-        if( input && input.tupleStream) {
+        if( input && (input as JsonataSequence).tupleStream) {
             results.tupleStream = true;
         }
         if (!Array.isArray(input)) {
             input = environment.base.createSequence(input);
         }
         if (predicate.type === 'number') {
-            var index = Math.floor(predicate.value);  // round it down
+            var index = Math.floor(predicate.value as number);  // round it down
             if (index < 0) {
                 // count in from end of array
-                index = input.length + index;
+                index = (input as JsonataSequence).length + index;
             }
-            var item = await input[index];
+            var item = await (input as JsonataSequence)[index];
             if(typeof item !== 'undefined') {
                 if(Array.isArray(item)) {
                     results = item;
@@ -409,25 +471,25 @@ var jsonata = (function() {
                 }
             }
         } else {
-            for (index = 0; index < input.length; index++) {
-                var item = input[index];
+            for (index = 0; index < (input as JsonataSequence).length; index++) {
+                var item = (input as JsonataSequence)[index];
                 var context = item;
                 var env = environment;
-                if(input.tupleStream) {
-                    context = item['@'];
-                    env = createFrameFromTuple(environment, item);
+                if((input as JsonataSequence).tupleStream) {
+                    context = (item as JsonataObject)['@'];
+                    env = createFrameFromTuple(environment, item as JsonataObject);
                 }
-                var res = await evaluate(predicate, context, env);
+                var res: JsonataValue = await evaluate(predicate, context, env);
                 if (isNumeric(res)) {
                     res = [res];
                 }
                 if (isArrayOfNumbers(res)) {
-                    Array.prototype.forEach.call(res, function (ires) {
+                    Array.prototype.forEach.call(res, function (ires: number) {
                         // round it down
                         var ii = Math.floor(ires);
                         if (ii < 0) {
                             // count in from end of array
-                            ii = input.length + ii;
+                            ii = (input as JsonataSequence).length + ii;
                         }
                         if (ii === index) {
                             results.push(item);
@@ -448,19 +510,19 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateBinary(expr, input, environment) {
-        var result;
-        var lhs = await evaluate(expr.lhs, input, environment);
-        var op = expr.value;
+    async function evaluateBinary(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
+        var lhs = await evaluate(expr.lhs as AstNode, input, environment);
+        var op = expr.value as string;
 
         //defer evaluation of RHS to allow short-circuiting
-        var evalrhs = async () => await evaluate(expr.rhs, input, environment);
+        var evalrhs = async () => await evaluate(expr.rhs as AstNode, input, environment);
         if (op === "and" || op === "or") {
             try {
                 return await evaluateBooleanExpression(lhs, evalrhs, op);
-            } catch(err) {
-                err.position = expr.position;
-                err.token = op;
+            } catch (err) {
+                (err as JsonataError).position = expr.position;
+                (err as JsonataError).token = op;
                 throw err;
             }
         }
@@ -495,9 +557,9 @@ var jsonata = (function() {
                     result = evaluateIncludesExpression(lhs, rhs);
                     break;
             }
-        } catch(err) {
-            err.position = expr.position;
-            err.token = op;
+        } catch (err) {
+            (err as JsonataError).position = expr.position;
+            (err as JsonataError).token = op;
             throw err;
         }
         return result;
@@ -510,16 +572,16 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateUnary(expr, input, environment) {
-        var result;
+    async function evaluateUnary(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
 
-        var focus = {
-            options: environment.base.options,
+        var focus: FunctionFocus = {
+            options: environment.base.options as JsonataObject | undefined,
             createSequence: environment.base.createSequence
         };
         switch (expr.value) {
             case '-':
-                result = await evaluate(expr.expression, input, environment);
+                result = await evaluate(expr.expression!, input, environment);
                 if(typeof result === 'undefined') {
                     result = undefined;
                 } else if (isNumeric(result)) {
@@ -537,23 +599,23 @@ var jsonata = (function() {
             case '[':
                 // array constructor - evaluate each item
                 result = [];
-                let generators = await Promise.all(expr.expressions
-                    .map(async (item, idx) => {
+                let generators = await Promise.all(expr.expressions!
+                    .map(async (item: AstNode, idx: number) => {
                         environment.isParallelCall = idx > 0
-                        return [item, await evaluate(item, input, environment)]
+                        return [item, await evaluate(item, input, environment)] as [AstNode, JsonataValue];
                     }));
                 for (let generator of generators) {
                     var [item, value] = generator;
                     if (typeof value !== 'undefined') {
                         if(item.value === '[') {
-                            result.push(value);
+                            (result as JsonataSequence).push(value);
                         } else {
                             result = fn.append.call(focus, result, value);
                         }
                     }
                 }
                 if(expr.consarray) {
-                    Object.defineProperty(result, 'cons', {
+                    Object.defineProperty(result as JsonataSequence, 'cons', {
                         enumerable: false,
                         configurable: false,
                         value: true
@@ -576,12 +638,12 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    function evaluateName(expr, input, environment) {
+    function evaluateName(expr: AstNode, input: JsonataValue, environment: Environment): JsonataValue {
         // lookup the 'name' item in the input
-        var focus = {
+        var focus: FunctionFocus = {
             createSequence: environment.base.createSequence
         };
-        return fn.lookup.call(focus, input, expr.value);
+        return fn.lookup.call(focus, input, expr.value as string);
     }
 
     /**
@@ -589,8 +651,8 @@ var jsonata = (function() {
      * @param {Object} expr - JSONata expression
      * @returns {*} Evaluated input data
      */
-    function evaluateLiteral(expr) {
-        return expr.value;
+    function evaluateLiteral(expr: AstNode, _input?: JsonataValue, _environment?: Environment): JsonataValue {
+        return expr.value as JsonataValue;
     }
 
     /**
@@ -599,21 +661,22 @@ var jsonata = (function() {
      * @param {Object} input - Input data to evaluate against
      * @returns {*} Evaluated input data
      */
-    function evaluateWildcard(expr, input, environment) {
-        var focus = {
-            options: environment.base.options,
+    function evaluateWildcard(expr: AstNode, input: JsonataValue, environment: Environment): JsonataSequence {
+        var focus: FunctionFocus = {
+            options: environment.base.options as JsonataObject | undefined,
             createSequence: environment.base.createSequence
         };
-        var results = focus.createSequence();
-        if (Array.isArray(input) && input.outerWrapper && input.length > 0) {
+        var results = focus.createSequence!();
+        var inputAny = input as JsonataSequence;
+        if (Array.isArray(input) && inputAny.outerWrapper && input.length > 0) {
             input = input[0];
         }
         if (input !== null && typeof input === 'object' && !isFunction(input)) {
             utils.keys(input).forEach(function (key) {
-                var value = input[key];
+                var value = (input as JsonataObject)[key];
                 if(Array.isArray(value)) {
                     value = flatten(value);
-                    results = fn.append.call(focus, results, value);
+                    results = fn.append.call(focus, results, value) as JsonataSequence;
                 } else {
                     results.push(value);
                 }
@@ -630,12 +693,12 @@ var jsonata = (function() {
      * @param {Array} flattened - carries the flattened array - if not defined, will initialize to []
      * @returns {Array} - the flattened array
      */
-    function flatten(arg, flattened) {
+    function flatten(arg: JsonataValue, flattened?: JsonataSequence): JsonataSequence {
         if(typeof flattened === 'undefined') {
             flattened = [];
         }
         if(Array.isArray(arg)) {
-            Array.prototype.forEach.call(arg, function (item) {
+            Array.prototype.forEach.call(arg, function (item: JsonataValue) {
                 flatten(item, flattened);
             });
         } else {
@@ -650,8 +713,8 @@ var jsonata = (function() {
      * @param {Object} input - Input data to evaluate against
      * @returns {*} Evaluated input data
      */
-    function evaluateDescendants(expr, input, environment) {
-        var result;
+    function evaluateDescendants(expr: AstNode, input: JsonataValue, environment: Environment): JsonataValue {
+        var result: JsonataValue;
         var resultSequence = environment.base.createSequence();
         if (typeof input !== 'undefined') {
             // traverse all descendants of this object/array
@@ -670,18 +733,18 @@ var jsonata = (function() {
      * @param {Object} input - Input data
      * @param {Object} results - Results
      */
-    function recurseDescendants(input, results) {
+    function recurseDescendants(input: JsonataValue, results: JsonataSequence): void {
         // this is the equivalent of //* in XPath
         if (!Array.isArray(input)) {
             results.push(input);
         }
         if (Array.isArray(input)) {
-            Array.prototype.forEach.call(input, function (member) {
+            Array.prototype.forEach.call(input, function (member: JsonataValue) {
                 recurseDescendants(member, results);
             });
         } else if (input !== null && typeof input === 'object' && !isFunction(input)) {
             utils.keys(input).forEach(function (key) {
-                recurseDescendants(input[key], results);
+                recurseDescendants((input as JsonataObject)[key], results);
             });
         }
     }
@@ -693,8 +756,8 @@ var jsonata = (function() {
      * @param {Object} op - opcode
      * @returns {*} Result
      */
-    function evaluateNumericExpression(lhs, rhs, op) {
-        var result;
+    function evaluateNumericExpression(lhs: JsonataValue, rhs: JsonataValue, op: string): JsonataValue {
+        var result: JsonataValue;
 
         if (typeof lhs !== 'undefined' && !isNumeric(lhs)) {
             throw {
@@ -743,8 +806,8 @@ var jsonata = (function() {
      * @param {Object} op - opcode
      * @returns {*} Result
      */
-    function evaluateEqualityExpression(lhs, rhs, op) {
-        var result;
+    function evaluateEqualityExpression(lhs: JsonataValue, rhs: JsonataValue, op: string): boolean | undefined {
+        var result: boolean | undefined;
 
         // type checks
         var ltype = typeof lhs;
@@ -773,8 +836,8 @@ var jsonata = (function() {
      * @param {Object} op - opcode
      * @returns {*} Result
      */
-    function evaluateComparisonExpression(lhs, rhs, op) {
-        var result;
+    function evaluateComparisonExpression(lhs: JsonataValue, rhs: JsonataValue, op: string): boolean | undefined {
+        var result: boolean | undefined;
 
         // type checks
         var ltype = typeof lhs;
@@ -809,16 +872,16 @@ var jsonata = (function() {
 
         switch (op) {
             case '<':
-                result = lhs < rhs;
+                result = (lhs as number) < (rhs as number);
                 break;
             case '<=':
-                result = lhs <= rhs;
+                result = (lhs as number) <= (rhs as number);
                 break;
             case '>':
-                result = lhs > rhs;
+                result = (lhs as number) > (rhs as number);
                 break;
             case '>=':
-                result = lhs >= rhs;
+                result = (lhs as number) >= (rhs as number);
                 break;
         }
         return result;
@@ -831,7 +894,7 @@ var jsonata = (function() {
      * @param {Object} rhs - RHS value
      * @returns {boolean} - true if lhs is a member of rhs
      */
-    function evaluateIncludesExpression(lhs, rhs) {
+    function evaluateIncludesExpression(lhs: JsonataValue, rhs: JsonataValue): boolean {
         var result = false;
 
         if (typeof lhs === 'undefined' || typeof rhs === 'undefined') {
@@ -843,8 +906,8 @@ var jsonata = (function() {
             rhs = [rhs];
         }
 
-        for(var i = 0; i < rhs.length; i++) {
-            if(rhs[i] === lhs) {
+        for(var i = 0; i < (rhs as JsonataValue[]).length; i++) {
+            if((rhs as JsonataValue[])[i] === lhs) {
                 result = true;
                 break;
             }
@@ -860,8 +923,8 @@ var jsonata = (function() {
      * @param {Object} op - opcode
      * @returns {*} Result
      */
-    async function evaluateBooleanExpression(lhs, evalrhs, op) {
-        var result;
+    async function evaluateBooleanExpression(lhs: JsonataValue, evalrhs: () => Promise<JsonataValue>, op: string): Promise<boolean | undefined> {
+        var result: boolean | undefined;
 
         var lBool = boolize(lhs);
 
@@ -876,7 +939,7 @@ var jsonata = (function() {
         return result;
     }
 
-    function boolize(value) {
+    function boolize(value: JsonataValue): boolean {
         var booledValue = fn.boolean(value);
         return typeof booledValue === 'undefined' ? false : booledValue;
     }
@@ -887,16 +950,16 @@ var jsonata = (function() {
      * @param {Object} rhs - RHS value
      * @returns {string|*} Concatenated string
      */
-    function evaluateStringConcat(lhs, rhs) {
-        var result;
+    function evaluateStringConcat(lhs: JsonataValue, rhs: JsonataValue): string {
+        var result: string;
 
-        var lstr = '';
-        var rstr = '';
+        var lstr: string = '';
+        var rstr: string = '';
         if (typeof lhs !== 'undefined') {
-            lstr = fn.string(lhs);
+            lstr = fn.string(lhs)!;
         }
         if (typeof rhs !== 'undefined') {
-            rstr = fn.string(rhs);
+            rstr = fn.string(rhs)!;
         }
 
         result = lstr.concat(rstr);
@@ -910,30 +973,30 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {{}} Evaluated input data
      */
-    async function evaluateGroupExpression(expr, input, environment) {
-        var result = Object.create(null);
-        var groups = Object.create(null);
-        var reduce = input && input.tupleStream ? true : false;
-        var focus = {
-            options: environment.base.options,
+    async function evaluateGroupExpression(expr: AstNode | GroupExpression, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataObject = Object.create(null);
+        var groups: { [key: string]: { data: JsonataValue; exprIndex: number } } = Object.create(null);
+        var reduce = input && (input as JsonataSequence).tupleStream ? true : false;
+        var focus: FunctionFocus = {
+            options: environment.base.options as JsonataObject | undefined,
             createSequence: environment.base.createSequence
         };
         // group the input sequence by 'key' expression
         if (!Array.isArray(input)) {
             options: environment.base.options,
-            input = focus.createSequence(input);
+            input = focus.createSequence!(input);
         }
         // if the array is empty, add an undefined entry to enable literal JSON object to be generated
-        if (input.length === 0 && !reduce) {
-            input.push(undefined);
+        if ((input as JsonataSequence).length === 0 && !reduce) {
+            (input as JsonataSequence).push(undefined);
         }
 
-        for(var itemIndex = 0; itemIndex < input.length; itemIndex++) {
-            var item = input[itemIndex];
-            var env = reduce ? createFrameFromTuple(environment, item) : environment;
-            for(var pairIndex = 0; pairIndex < expr.lhs.length; pairIndex++) {
-                var pair = expr.lhs[pairIndex];
-                var key = await evaluate(pair[0], reduce ? item['@'] : item, env);
+        for(var itemIndex = 0; itemIndex < (input as JsonataSequence).length; itemIndex++) {
+            var item = (input as JsonataSequence)[itemIndex];
+            var env = reduce ? createFrameFromTuple(environment, item as JsonataObject) : environment;
+            for(var pairIndex = 0; pairIndex < (expr.lhs as AstPair[]).length; pairIndex++) {
+                var pair = (expr.lhs as AstPair[])[pairIndex];
+                var key = await evaluate(pair[0], reduce ? (item as JsonataObject)['@'] : item, env);
                 // key has to be a string
                 if (typeof  key !== 'string' && key !== undefined) {
                     throw {
@@ -990,32 +1053,32 @@ var jsonata = (function() {
                 env = createFrameFromTuple(environment, tuple);
             }
             environment.isParallelCall = idx > 0
-            return [key, await evaluate(expr.lhs[entry.exprIndex][1], context, env)];
+            return [key, await evaluate((expr.lhs as AstPair[])[entry.exprIndex][1], context, env)] as [string, JsonataValue];
         }));
 
         for (let generator of generators) {
-            var [key, value] = await generator;
+            var [key, value] = await generator as [JsonataValue, JsonataValue];
             if(typeof value !== 'undefined') {
-                result[key] = value;
+                result[key as string] = value;
             }
         }
 
         return result;
     }
 
-    function reduceTupleStream(tupleStream, environment) {
+    function reduceTupleStream(tupleStream: JsonataValue, environment: Environment): TupleObject {
         if(!Array.isArray(tupleStream)) {
-            return tupleStream;
+            return tupleStream as TupleObject;
         }
-        var result = Object.create(null);
-        var focus = {
-            options: environment.base.options,
+        var result: TupleObject = Object.create(null);
+        var focus: FunctionFocus = {
+            options: environment.base.options as JsonataObject | undefined,
             createSequence: environment.base.createSequence
         };
         Object.assign(result, tupleStream[0]);
         for(var ii = 1; ii < tupleStream.length; ii++) {
-            for(const prop of utils.keys(tupleStream[ii])) {
-                result[prop] = fn.append.call(focus, result[prop], tupleStream[ii][prop]);
+            for(const prop of utils.keys(tupleStream[ii] as JsonataObject)) {
+                result[prop] = fn.append.call(focus, result[prop], (tupleStream[ii] as JsonataObject)[prop]);
             }
         }
         return result;
@@ -1027,8 +1090,8 @@ var jsonata = (function() {
      * @param {Object} rhs - RHS value
      * @returns {Array} Resultant array
      */
-    function evaluateRangeExpression(lhs, rhs, environment) {
-        var result;
+    function evaluateRangeExpression(lhs: JsonataValue, rhs: JsonataValue, environment: Environment): JsonataValue {
+        var result: JsonataSequence | undefined;
 
         if (typeof lhs !== 'undefined' && !Number.isInteger(lhs)) {
             throw {
@@ -1050,7 +1113,7 @@ var jsonata = (function() {
             return result;
         }
 
-        if (lhs > rhs) {
+        if ((lhs as number) > (rhs as number)) {
             // if the lhs is greater than the rhs, return undefined
             return result;
         }
@@ -1058,7 +1121,7 @@ var jsonata = (function() {
         // limit the size of the array to ten million entries (1e7)
         // this is an implementation defined limit to protect against
         // memory and performance issues.  This value may increase in the future.
-        var size = rhs - lhs + 1;
+        var size = (rhs as number) - (lhs as number) + 1;
         if(size > 1e7) {
             throw {
                 code: "D2014",
@@ -1066,7 +1129,7 @@ var jsonata = (function() {
                 value: size
             };
         }
-        if(environment.base.options && size > environment.base.options.sequence) {
+        if(environment.base.options && size > environment.base.options.sequence!) {
             throw {
                 code: "D2015",
                 stack: (new Error()).stack,
@@ -1075,7 +1138,7 @@ var jsonata = (function() {
         }
 
         result = new Array(size);
-        for (var item = lhs, index = 0; item <= rhs; item++, index++) {
+        for (var item = lhs as number, index = 0; item <= (rhs as number); item++, index++) {
             result[index] = item;
         }
         result.sequence = true;
@@ -1089,11 +1152,11 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateBindExpression(expr, input, environment) {
+    async function evaluateBindExpression(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
         // The RHS is the expression to evaluate
         // The LHS is the name of the variable to bind to - should be a VARIABLE token (enforced by parser)
-        var value = await evaluate(expr.rhs, input, environment);
-        environment.bind(expr.lhs.value, value);
+        var value = await evaluate(expr.rhs as AstNode, input, environment);
+        environment.bind((expr.lhs as AstNode).value as string, value);
         return value;
     }
 
@@ -1104,11 +1167,11 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateCondition(expr, input, environment) {
-        var result;
-        var condition = await evaluate(expr.condition, input, environment);
+    async function evaluateCondition(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
+        var condition = await evaluate(expr.condition!, input, environment);
         if (fn.boolean(condition)) {
-            result = await evaluate(expr.then, input, environment);
+            result = await evaluate(expr.then!, input, environment);
         } else if (typeof expr.else !== 'undefined') {
             result = await evaluate(expr.else, input, environment);
         }
@@ -1122,15 +1185,15 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateBlock(expr, input, environment) {
-        var result;
+    async function evaluateBlock(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
         // create a new frame to limit the scope of variable assignments
         // TODO, only do this if the post-parse stage has flagged this as required
         var frame = createFrame(environment);
         // invoke each expression in turn
         // only return the result of the last one
-        for(var ii = 0; ii < expr.expressions.length; ii++) {
-            result = await evaluate(expr.expressions[ii], input, frame);
+        for(var ii = 0; ii < expr.expressions!.length; ii++) {
+            result = await evaluate(expr.expressions![ii], input, frame);
         }
 
         return result;
@@ -1141,10 +1204,10 @@ var jsonata = (function() {
      * @param {Object} expr - expression containing regex
      * @returns {Function} Higher order function representing prepared regex
      */
-    function evaluateRegex(expr, input, environment) {
-        var re = new environment.base.RegexEngine(expr.value);
-        var closure = function(str, fromIndex) {
-            var result;
+    function evaluateRegex(expr: AstNode, input: JsonataValue, environment: Environment): JsonataFunction {
+        var re = new (environment.base.RegexEngine!)(expr.value as string | RegExp);
+        var closure = function(str: string, fromIndex?: number): RegexMatch | undefined {
+            var result: RegexMatch | undefined;
             re.lastIndex = fromIndex || 0;
             var match = re.exec(str);
             if(match !== null) {
@@ -1159,7 +1222,7 @@ var jsonata = (function() {
                         result.groups.push(match[i]);
                     }
                 }
-                result.next = function() {
+                result.next = function(): RegexMatch | undefined {
                     if(re.lastIndex >= str.length) {
                         return undefined;
                     } else {
@@ -1170,7 +1233,7 @@ var jsonata = (function() {
                                 code: "D1004",
                                 stack: (new Error()).stack,
                                 position: expr.position,
-                                value: expr.value.source
+                                value: (expr.value as RegExp).source
                             };
                         }
                         return next;
@@ -1180,7 +1243,7 @@ var jsonata = (function() {
 
             return result;
         };
-        return closure;
+        return closure as unknown as JsonataFunction;
     }
 
     /**
@@ -1190,14 +1253,14 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    function evaluateVariable(expr, input, environment) {
+    function evaluateVariable(expr: AstNode, input: JsonataValue, environment: Environment): JsonataValue {
         // lookup the variable value in the environment
-        var result;
+        var result: JsonataValue;
         // if the variable name is empty string, then it refers to context value
         if (expr.value === '') {
-            result = input && input.outerWrapper ? input[0] : input;
+            result = input && (input as JsonataSequence).outerWrapper ? (input as JsonataSequence)[0] : input;
         } else {
-            result = environment.lookup(expr.value);
+            result = environment.lookup(expr.value as string);
         }
         return result;
     }
@@ -1209,8 +1272,8 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Ordered sequence
      */
-    async function evaluateSortExpression(expr, input, environment) {
-        var result;
+    async function evaluateSortExpression(expr: AstNode, input: JsonataSequence, environment: Environment): Promise<JsonataSequence> {
+        var result: JsonataSequence;
 
         // evaluate the lhs, then sort the results in order according to rhs expression
         var lhs = input;
@@ -1218,25 +1281,25 @@ var jsonata = (function() {
 
         // sort the lhs array
         // use comparator function
-        var comparator = async function(a, b) { 
+        var comparator = async function(a: JsonataValue, b: JsonataValue): Promise<boolean> { 
             // expr.terms is an array of order-by in priority order
             var comp = 0;
-            for(var index = 0; comp === 0 && index < expr.terms.length; index++) {
-                var term = expr.terms[index];
+            for(var index = 0; comp === 0 && index < expr.terms!.length; index++) {
+                var term = expr.terms![index] as SortTerm;
                 //evaluate the sort term in the context of a
                 var context = a;
                 var env = environment;
                 if(isTupleSort) {
-                    context = a['@'];
-                    env = createFrameFromTuple(environment, a);
+                    context = (a as JsonataObject)['@'];
+                    env = createFrameFromTuple(environment, a as JsonataObject);
                 }
                 var aa = await evaluate(term.expression, context, env);
                 //evaluate the sort term in the context of b
                 context = b;
                 env = environment;
                 if(isTupleSort) {
-                    context = b['@'];
-                    env = createFrameFromTuple(environment, b);
+                    context = (b as JsonataObject)['@'];
+                    env = createFrameFromTuple(environment, b as JsonataObject);
                 }
                 var bb = await evaluate(term.expression, context, env);
 
@@ -1277,7 +1340,7 @@ var jsonata = (function() {
                 if(aa === bb) {
                     // both the same - move on to next term
                     continue;
-                } else if (aa < bb) {
+                } else if ((aa as string) < (bb as string)) {
                     comp = -1;
                 } else {
                     comp = 1;
@@ -1290,12 +1353,12 @@ var jsonata = (function() {
             return comp === 1;
         };
 
-        var focus = {
+        var focus: FunctionFocus = {
             environment: environment,
             input: input
         };
         // the `focus` is passed in as the `this` for the invoked function
-        result = await fn.sort.apply(focus, [lhs, comparator]);
+        result = await fn.sort.apply(focus, [lhs, comparator]) as JsonataSequence;
 
         return result;
     }
@@ -1307,9 +1370,9 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} tranformer function
      */
-    function evaluateTransformExpression(expr, input, environment) {
+    function evaluateTransformExpression(expr: AstNode, input: JsonataValue, environment: Environment): JsonataFunction {
         // create a function to implement the transform definition
-        var transformer = async function (obj) { // signature <(oa):o>
+        var transformer = async function (obj: JsonataValue): Promise<JsonataValue> { // signature <(oa):o>
             // undefined inputs always return undefined
             if(typeof obj === 'undefined') {
                 return undefined;
@@ -1325,16 +1388,16 @@ var jsonata = (function() {
                     position: expr.position
                 };
             }
-            var result = await apply(cloneFunction, [obj], null, environment);
-            var matches = await evaluate(expr.pattern, result, environment);
+            var result: JsonataValue = await apply(cloneFunction, [obj], null, environment);
+            var matches = await evaluate(expr.pattern!, result, environment);
             if(typeof matches !== 'undefined') {
                 if(!Array.isArray(matches)) {
                     matches = [matches];
                 }
-                for(var ii = 0; ii < matches.length; ii++) {
-                    var match = matches[ii];
+                for(var ii = 0; ii < (matches as JsonataValue[]).length; ii++) {
+                    var match = (matches as JsonataValue[])[ii];
                     // evaluate the update value for each match
-                    var update = await evaluate(expr.update, match, environment);
+                    var update = await evaluate(expr.update!, match, environment);
                     // update must be an object
                     var updateType = typeof update;
                     if(updateType !== 'undefined') {
@@ -1343,13 +1406,13 @@ var jsonata = (function() {
                             throw {
                                 code: "T2011",
                                 stack: (new Error()).stack,
-                                position: expr.update.position,
+                                position: expr.update!.position,
                                 value: update
                             };
                         }
                         // merge the update
                         for(const prop of utils.keys(update)) {
-                            match[prop] = update[prop];
+                            (match as JsonataObject)[prop] = (update as JsonataObject)[prop];
                         }
                     }
 
@@ -1372,7 +1435,7 @@ var jsonata = (function() {
                             }
                             for (var jj = 0; jj < deletions.length; jj++) {
                                 if(typeof match === 'object' && match !== null) {
-                                    delete match[deletions[jj]];
+                                    delete (match as JsonataObject)[deletions[jj]];
                                 }
                             }
                         }
@@ -1395,15 +1458,15 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateApplyExpression(expr, input, environment) {
-        var result;
+    async function evaluateApplyExpression(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
 
-        var lhs = await evaluate(expr.lhs, input, environment);
-        if(expr.rhs.type === 'function') {
+        var lhs = await evaluate(expr.lhs as AstNode, input, environment);
+        if((expr.rhs as AstNode).type === 'function') {
             // this is a function _invocation_; invoke it with lhs expression as the first argument
-            result = await evaluateFunction(expr.rhs, input, environment, { context: lhs });
+            result = await evaluateFunction(expr.rhs as AstNode, input, environment, { context: lhs });
         } else {
-            var func = await evaluate(expr.rhs, input, environment);
+            var func = await evaluate(expr.rhs as AstNode, input, environment);
 
             if(!isFunction(func)) {
                 throw {
@@ -1435,38 +1498,38 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluateFunction(expr, input, environment, applyto) {
-        var result;
+    async function evaluateFunction(expr: AstNode, input: JsonataValue, environment: Environment, applyto?: { context: JsonataValue }): Promise<JsonataValue> {
+        var result: JsonataValue;
 
         // create the procedure
         // can't assume that expr.procedure is a lambda type directly
         // could be an expression that evaluates to a function (e.g. variable reference, parens expr etc.
         // evaluate it generically first, then check that it is a function.  Throw error if not.
-        var proc = await evaluate(expr.procedure, input, environment);
+        var proc = await evaluate(expr.procedure!, input, environment);
 
-        if (typeof proc === 'undefined' && expr.procedure.type === 'path' && environment.lookup(expr.procedure.steps[0].value)) {
+        if (typeof proc === 'undefined' && expr.procedure!.type === 'path' && environment.lookup(expr.procedure!.steps![0].value as string)) {
             // help the user out here if they simply forgot the leading $
             throw {
                 code: "T1005",
                 stack: (new Error()).stack,
                 position: expr.position,
-                token: expr.procedure.steps[0].value
+                token: expr.procedure!.steps![0].value
             };
         }
 
-        var evaluatedArgs = [];
+        var evaluatedArgs: JsonataValue[] = [];
         if(typeof applyto !== 'undefined') {
             evaluatedArgs.push(applyto.context);
         }
         // eager evaluation - evaluate the arguments
-        for (var jj = 0; jj < expr.arguments.length; jj++) {
-            const arg = await evaluate(expr.arguments[jj], input, environment);
+        for (var jj = 0; jj < expr.arguments!.length; jj++) {
+            const arg = await evaluate(expr.arguments![jj], input, environment);
             if(isFunction(arg)) {
                 // wrap this in a closure
-                const closure = async function (...params) {
+                const closure = async function (...params: JsonataValue[]): Promise<JsonataValue> {
                     // invoke func
                     return await apply(arg, params, null, environment);
-                };
+                } as unknown as JsonataValue & { arity?: number };
                 closure.arity = getFunctionArity(arg);
                 evaluatedArgs.push(closure);
             } else {
@@ -1474,21 +1537,21 @@ var jsonata = (function() {
             }
         }
         // apply the procedure
-        var procName = expr.procedure.type === 'path' ? expr.procedure.steps[0].value : expr.procedure.value;
+        var procName = expr.procedure!.type === 'path' ? expr.procedure!.steps![0].value : expr.procedure!.value;
         try {
             if(typeof proc === 'object') {
-                proc.token = procName;
-                proc.position = expr.position;
+                (proc as JsonataLambda).token = procName as string;
+                (proc as JsonataLambda).position = expr.position;
             }
             result = await apply(proc, evaluatedArgs, input, environment);
         } catch (err) {
-            if(!err.position) {
+            if(!(err as JsonataError).position) {
                 // add the position field to the error
-                err.position = expr.position;
+                (err as JsonataError).position = expr.position;
             }
-            if (!err.token) {
+            if (!(err as JsonataError).token) {
                 // and the function identifier
-                err.token = procName;
+                (err as JsonataError).token = procName;
             }
             throw err;
         }
@@ -1503,21 +1566,21 @@ var jsonata = (function() {
      * @param {Object} environment - environment
      * @returns {*} Result of procedure
      */
-    async function apply(proc, args, input, environment) {
-        var result;
+    async function apply(proc: JsonataValue, args: JsonataValue[], input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
         result = await applyInner(proc, args, input, environment);
         while(isLambda(result) && result.thunk === true) {
             // trampoline loop - this gets invoked as a result of tail-call optimization
             // the function returned a tail-call thunk
             // unpack it, evaluate its arguments, and apply the tail call
-            var next = await evaluate(result.body.procedure, result.input, result.environment);
-            if(result.body.procedure.type === 'variable') {
-                next.token = result.body.procedure.value;
+            var next = await evaluate(result.body.procedure!, result.input, result.environment);
+            if(result.body.procedure!.type === 'variable') {
+                (next as JsonataLambda).token = result.body.procedure!.value as string;
             }
-            next.position = result.body.procedure.position;
-            var evaluatedArgs = [];
-            for(var ii = 0; ii < result.body.arguments.length; ii++) {
-                evaluatedArgs.push(await evaluate(result.body.arguments[ii], result.input, result.environment));
+            (next as JsonataLambda).position = result.body.procedure!.position;
+            var evaluatedArgs: JsonataValue[] = [];
+            for(var ii = 0; ii < result.body.arguments!.length; ii++) {
+                evaluatedArgs.push(await evaluate(result.body.arguments![ii], result.input, result.environment));
             }
 
             result = await applyInner(next, evaluatedArgs, input, environment);
@@ -1533,25 +1596,25 @@ var jsonata = (function() {
      * @param {Object} environment - environment
      * @returns {*} Result of procedure
      */
-    async function applyInner(proc, args, input, environment) {
-        var result;
+    async function applyInner(proc: JsonataValue, args: JsonataValue[], input: JsonataValue, environment: Environment): Promise<JsonataValue> {
+        var result: JsonataValue;
         try {
-            var validatedArgs = args;
+            var validatedArgs: JsonataValue[] = args;
             if (proc) {
-                validatedArgs = validateArguments(proc.signature, args, input);
+                validatedArgs = validateArguments((proc as JsonataFunction).signature, args, input);
             }
 
             if (isLambda(proc)) {
                 result = await applyProcedure(proc, validatedArgs);
-            } else if (proc && proc._jsonata_function === true) {
-                var focus = {
+            } else if (proc && (proc as JsonataBuiltin)._jsonata_function === true) {
+                var focus: FunctionFocus = {
                     environment: environment,
                     input: input,
-                    options: environment.base.options,
+                    options: environment.base.options as JsonataObject | undefined,
                     createSequence: environment.base.createSequence
                 };
                 // the `focus` is passed in as the `this` for the invoked function
-                result = proc.implementation.apply(focus, validatedArgs);
+                result = ((proc as JsonataBuiltin).implementation as { apply(thisArg: FunctionFocus, args: JsonataValue[]): JsonataValue }).apply(focus, validatedArgs);
                 // `proc.implementation` might be a generator function
                 // and `result` might be a generator - if so, yield
                 if (isIterable(result)) {
@@ -1565,7 +1628,7 @@ var jsonata = (function() {
                 // the `input` is being passed in as the `this` for the invoked function
                 // this is so that functions that return objects containing functions can chain
                 // e.g. await (await $func())
-                result = proc.apply(input, validatedArgs);
+                result = (proc as unknown as { apply(thisArg: JsonataValue, args: JsonataValue[]): JsonataValue }).apply(input, validatedArgs);
                 if (isPromise(result)) {
                     result = await result;
                 }
@@ -1575,12 +1638,12 @@ var jsonata = (function() {
                     stack: (new Error()).stack
                 };
             }
-        } catch(err) {
+        } catch (err) {
             if(proc) {
-                if (typeof err.token == 'undefined' && typeof proc.token !== 'undefined') {
-                    err.token = proc.token;
+                if (typeof (err as JsonataError).token == 'undefined' && typeof (proc as JsonataLambda).token !== 'undefined') {
+                    (err as JsonataError).token = (proc as JsonataLambda).token;
                 }
-                err.position = proc.position || err.position;
+                (err as JsonataError).position = (proc as JsonataLambda).position || (err as JsonataError).position;
             }
             throw err;
         }
@@ -1594,21 +1657,21 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {{lambda: boolean, input: *, environment: *, arguments: *, body: *}} Evaluated input data
      */
-    function evaluateLambda(expr, input, environment) {
+    function evaluateLambda(expr: AstNode, input: JsonataValue, environment: Environment): JsonataLambda {
         // make a function (closure)
-        var procedure = {
+        var procedure: JsonataLambda = {
             _jsonata_lambda: true,
             input: input,
             environment: environment,
-            arguments: expr.arguments,
+            arguments: expr.arguments!,
             signature: expr.signature,
-            body: expr.body
+            body: expr.body!
         };
         if(expr.thunk === true) {
             procedure.thunk = true;
         }
-        procedure.apply = async function(self, args) {
-            return await apply(procedure, args, input, !!self ? self.environment : environment);
+        procedure.apply = async function(self: FunctionFocus, args: unknown[]): Promise<JsonataValue> {
+            return await apply(procedure, args as JsonataValue[], input, !!self ? self.environment! : environment);
         };
         return procedure;
     }
@@ -1620,13 +1683,13 @@ var jsonata = (function() {
      * @param {Object} environment - Environment
      * @returns {*} Evaluated input data
      */
-    async function evaluatePartialApplication(expr, input, environment) {
+    async function evaluatePartialApplication(expr: AstNode, input: JsonataValue, environment: Environment): Promise<JsonataValue> {
         // partially apply a function
-        var result;
+        var result: JsonataValue;
         // evaluate the arguments
-        var evaluatedArgs = [];
-        for(var ii = 0; ii < expr.arguments.length; ii++) {
-            var arg = expr.arguments[ii];
+        var evaluatedArgs: PartialArgument[] = [];
+        for(var ii = 0; ii < expr.arguments!.length; ii++) {
+            var arg = expr.arguments![ii];
             if (arg.type === 'operator' && arg.value === '?') {
                 evaluatedArgs.push(arg);
             } else {
@@ -1634,20 +1697,20 @@ var jsonata = (function() {
             }
         }
         // lookup the procedure
-        var proc = await evaluate(expr.procedure, input, environment);
-        if (typeof proc === 'undefined' && expr.procedure.type === 'path' && environment.lookup(expr.procedure.steps[0].value)) {
+        var proc = await evaluate(expr.procedure!, input, environment);
+        if (typeof proc === 'undefined' && expr.procedure!.type === 'path' && environment.lookup(expr.procedure!.steps![0].value as string)) {
             // help the user out here if they simply forgot the leading $
             throw {
                 code: "T1007",
                 stack: (new Error()).stack,
                 position: expr.position,
-                token: expr.procedure.steps[0].value
+                token: expr.procedure!.steps![0].value
             };
         }
         if (isLambda(proc)) {
             result = partialApplyProcedure(proc, evaluatedArgs, environment);
-        } else if (proc && proc._jsonata_function === true) {
-            result = partialApplyNativeFunction(proc.implementation, evaluatedArgs, environment);
+        } else if (proc && (proc as JsonataBuiltin)._jsonata_function === true) {
+            result = partialApplyNativeFunction((proc as JsonataBuiltin).implementation, evaluatedArgs, environment);
         } else if (typeof proc === 'function') {
             result = partialApplyNativeFunction(proc, evaluatedArgs, environment);
         } else {
@@ -1655,7 +1718,7 @@ var jsonata = (function() {
                 code: "T1008",
                 stack: (new Error()).stack,
                 position: expr.position,
-                token: expr.procedure.type === 'path' ? expr.procedure.steps[0].value : expr.procedure.value
+                token: expr.procedure!.type === 'path' ? expr.procedure!.steps![0].value : expr.procedure!.value
             };
         }
         return result;
@@ -1668,7 +1731,7 @@ var jsonata = (function() {
      * @param {*} context - context value
      * @returns {Array} - validated arguments
      */
-    function validateArguments(signature, args, context) {
+    function validateArguments(signature: Signature | undefined, args: JsonataValue[], context: JsonataValue): JsonataValue[] {
         if(typeof signature === 'undefined') {
             // nothing to validate
             return args;
@@ -1683,15 +1746,15 @@ var jsonata = (function() {
      * @param {Array} args - Arguments
      * @returns {*} Result of procedure
      */
-    async function applyProcedure(proc, args) {
-        var result;
+    async function applyProcedure(proc: JsonataLambda, args: JsonataValue[]): Promise<JsonataValue> {
+        var result: JsonataValue;
         var env = createFrame(proc.environment);
-        Array.prototype.forEach.call(proc.arguments, function (param, index) {
-            env.bind(param.value, args[index]);
+        Array.prototype.forEach.call(proc.arguments, function (param: AstNode, index: number) {
+            env.bind(param.value as string, args[index]);
         });
         if (typeof proc.body === 'function') {
             // this is a lambda that wraps a native function - generated by partially evaluating a native
-            result = await applyNativeFunction(proc.body, env);
+            result = await applyNativeFunction(proc.body as unknown as JsonataValue, env);
         } else {
             result = await evaluate(proc.body, proc.input, env);
         }
@@ -1704,19 +1767,19 @@ var jsonata = (function() {
      * @param {Array} args - Arguments
      * @returns {{lambda: boolean, input: *, environment: {bind, lookup}, arguments: Array, body: *}} Result of partially applied procedure
      */
-    function partialApplyProcedure(proc, args, environment) {
+    function partialApplyProcedure(proc: JsonataLambda, args: PartialArgument[], environment: Environment): JsonataLambda {
         // create a closure, bind the supplied parameters and return a function that takes the remaining (?) parameters
         var env = createFrame(proc.environment || environment);
-        var unboundArgs = [];
-        Array.prototype.forEach.call(proc.arguments, function (param, index) {
+        var unboundArgs: AstNode[] = [];
+        Array.prototype.forEach.call(proc.arguments, function (param: AstNode, index: number) {
             var arg = args[index];
-            if (arg && arg.type === 'operator' && arg.value === '?') {
+            if (arg && (arg as AstNode).type === 'operator' && (arg as AstNode).value === '?') {
                 unboundArgs.push(param);
             } else {
-                env.bind(param.value, arg);
+                env.bind(param.value as string, arg as JsonataValue);
             }
         });
-        var procedure = {
+        var procedure: JsonataLambda = {
             _jsonata_lambda: true,
             input: proc.input,
             environment: env,
@@ -1732,20 +1795,20 @@ var jsonata = (function() {
      * @param {Array} args - Arguments
      * @returns {{lambda: boolean, input: *, environment: {bind, lookup}, arguments: Array, body: *}} Result of partially applying native function
      */
-    function partialApplyNativeFunction(native, args, environment) {
+    function partialApplyNativeFunction(native: JsonataValue | FunctionImplementation, args: PartialArgument[], environment: Environment): JsonataLambda {
         // create a lambda function that wraps and invokes the native function
         // get the list of declared arguments from the native function
         // this has to be picked out from the toString() value
         var sigArgs = getNativeFunctionArguments(native);
-        sigArgs = sigArgs.map(function (sigArg) {
+        sigArgs = sigArgs.map(function (sigArg: string) {
             return '$' + sigArg.trim();
         });
         var body = 'function(' + sigArgs.join(', ') + '){ _ }';
 
         var bodyAST = parser(body);
-        bodyAST.body = native;
+        bodyAST.body = native as unknown as AstNode;
 
-        var partial = partialApplyProcedure(bodyAST, args, environment);
+        var partial = partialApplyProcedure(bodyAST as unknown as JsonataLambda, args, environment);
         return partial;
     }
 
@@ -1755,18 +1818,18 @@ var jsonata = (function() {
      * @param {Object} env - Environment
      * @returns {*} Result of applying native function
      */
-    async function applyNativeFunction(proc, env) {
+    async function applyNativeFunction(proc: JsonataValue | FunctionImplementation, env: Environment): Promise<JsonataValue> {
         var sigArgs = getNativeFunctionArguments(proc);
         // generate the array of arguments for invoking the function - look them up in the environment
-        var args = sigArgs.map(function (sigArg) {
+        var args = sigArgs.map(function (sigArg: string) {
             return env.lookup(sigArg.trim());
         });
 
-        var focus = {
+        var focus: FunctionFocus = {
             environment: env,
             createSequence: env.base.createSequence
         };
-        var result = proc.apply(focus, args);
+        var result = (proc as unknown as { apply(thisArg: FunctionFocus, args: JsonataValue[]): JsonataValue }).apply(focus, args);
         if (isPromise(result)) {
             result = await result;
         }
@@ -1778,9 +1841,9 @@ var jsonata = (function() {
      * @param {Function} func - Function
      * @returns {*|Array} Native function arguments
      */
-    function getNativeFunctionArguments(func) {
-        var signature = func.toString();
-        var sigParens = /\(([^)]*)\)/.exec(signature)[1]; // the contents of the parens
+    function getNativeFunctionArguments(func: JsonataValue | FunctionImplementation): string[] {
+        var signature = func!.toString();
+        var sigParens = /\(([^)]*)\)/.exec(signature)![1]; // the contents of the parens
         var sigArgs = sigParens.split(',');
         return sigArgs;
     }
@@ -1791,10 +1854,10 @@ var jsonata = (function() {
      * @param {string} signature - JSONata function signature definition
      * @returns {{implementation: *, signature: *}} function definition
      */
-    function defineFunction(func, signature) {
-        var definition = {
+    function defineFunction(func: (...args: never[]) => JsonataValue | Promise<JsonataValue>, signature?: string): JsonataBuiltin {
+        var definition: JsonataBuiltin = {
             _jsonata_function: true,
-            implementation: func
+            implementation: func as FunctionImplementation
         };
         if(typeof signature !== 'undefined') {
             definition.signature = parseSignature(signature);
@@ -1808,42 +1871,42 @@ var jsonata = (function() {
      * @param {string} expr - expression to evaluate
      * @returns {*} - result of evaluating the expression
      */
-    async function functionEval(expr, focus) {
+    async function functionEval(this: FunctionFocus, expr: JsonataValue, focus?: JsonataValue): Promise<JsonataValue> {
         // undefined inputs always return undefined
         if(typeof expr === 'undefined') {
             return undefined;
         }
-        var input = this.input;
+        var input: JsonataValue = this.input;
         if(typeof focus !== 'undefined') {
             input = focus;
             // if the input is a JSON array, then wrap it in a singleton sequence so it gets treated as a single input
             if(Array.isArray(input) && !isSequence(input)) {
-                input = this.createSequence(input);
-                input.outerWrapper = true;
+                input = this.createSequence!(input);
+                (input as JsonataSequence).outerWrapper = true;
             }
         }
 
         try {
-            var ast = parser(expr, false);
-        } catch(err) {
+            var ast: AstNode = parser(expr as string, false);
+        } catch (err) {
             // error parsing the expression passed to $eval
-            populateMessage(err);
+            populateMessage(err as JsonataError);
             throw {
                 stack: (new Error()).stack,
                 code: "D3120",
-                value: err.message,
+                value: (err as JsonataError).message,
                 error: err
             };
         }
         try {
-            var result = await evaluate(ast, input, this.environment);
-        } catch(err) {
+            var result: JsonataValue = await evaluate(ast, input, this.environment!);
+        } catch (err) {
             // error evaluating the expression passed to $eval
-            populateMessage(err);
+            populateMessage(err as JsonataError);
             throw {
                 stack: (new Error()).stack,
                 code: "D3121",
-                value:err.message,
+                value:(err as JsonataError).message,
                 error: err
             };
         }
@@ -1856,13 +1919,13 @@ var jsonata = (function() {
      * @param {Object} arg - object to clone (deep copy)
      * @returns {*} - the cloned object
      */
-    function functionClone(arg) {
+    function functionClone(arg: JsonataValue): JsonataValue {
         // undefined inputs always return undefined
         if(typeof arg === 'undefined') {
             return undefined;
         }
 
-        return JSON.parse(fn.string(arg));
+        return JSON.parse(fn.string(arg)!) as JsonataValue;
     }
 
     /**
@@ -1870,16 +1933,16 @@ var jsonata = (function() {
      * @param {Object} enclosingEnvironment - Enclosing environment
      * @returns {{bind: bind, lookup: lookup}} Created frame
      */
-    function createFrame(enclosingEnvironment) {
-        var bindings = Object.create(null);
-        const newFrame = {
-            bind: function (name, value) {
-                bindings[name] = value;
+    function createFrame(enclosingEnvironment: Environment | null): Environment {
+        var bindings: { [name: string]: JsonataValue } = Object.create(null);
+        const newFrame: Frame = {
+            bind: function (name: string | symbol, value: JsonataValue): void {
+                bindings[name as string] = value;
             },
-            lookup: function (name) {
-                var value;
+            lookup: function (name: string | symbol): JsonataValue {
+                var value: JsonataValue;
                 if(Object.prototype.hasOwnProperty.call(bindings, name)) {
-                    value = bindings[name];
+                    value = bindings[name as string];
                 } else if (enclosingEnvironment) {
                     value = enclosingEnvironment.lookup(name);
                 }
@@ -1894,15 +1957,15 @@ var jsonata = (function() {
         };
 
         if (enclosingEnvironment) {
-            var framePushCallback = enclosingEnvironment.lookup(Symbol.for('jsonata.__createFrame_push'));
+            var framePushCallback = (enclosingEnvironment.lookup as (name: symbol) => unknown)(Symbol.for('jsonata.__createFrame_push')) as ((environment: Environment, frame: Environment) => void) | undefined;
             if(framePushCallback) {
-                framePushCallback(enclosingEnvironment, newFrame);
+                framePushCallback(enclosingEnvironment, newFrame as Environment);
             }
             newFrame.base = enclosingEnvironment.base;
         }
        
 
-        return newFrame
+        return newFrame as Environment;
     }
 
     // Function registration
@@ -1984,7 +2047,7 @@ var jsonata = (function() {
      *  20xx    - operators
      *  3xxx    - functions (blocks of 10 for each function)
      */
-    var errorCodes = {
+    var errorCodes: { [code: string]: string } = {
         "S0101": "String literal must be terminated by a matching quote",
         "S0102": "Number out of range: {{token}}",
         "S0103": "Unsupported escape sequence: \\{{token}}",
@@ -2094,17 +2157,17 @@ var jsonata = (function() {
      * @param {string} err - error code to lookup
      * @returns {undefined} - `err` is modified in place
      */
-    function populateMessage(err) {
+    function populateMessage(err: JsonataError): void {
         var template = errorCodes[err.code];
         if(typeof template !== 'undefined') {
             // if there are any handlebars, replace them with the field references
             // triple braces - replace with value
             // double braces - replace with json stringified value
-            var message = template.replace(/\{\{\{([^}]+)}}}/g, function() {
-                return err[arguments[1]];
+            var message = template.replace(/\{\{\{([^}]+)}}}/g, function(): string {
+                return (err as unknown as JsonataObject)[arguments[1]] as string;
             });
-            message = message.replace(/\{\{([^}]+)}}/g, function() {
-                return JSON.stringify(err[arguments[1]]);
+            message = message.replace(/\{\{([^}]+)}}/g, function(): string {
+                return JSON.stringify((err as unknown as JsonataObject)[arguments[1]]);
             });
             err.message = message;
         }
@@ -2122,33 +2185,33 @@ var jsonata = (function() {
      * @param {Integer} options.sequence: max sequence length
      * @returns {{evaluate: evaluate, assign: assign}} Evaluated expression
      */
-    function jsonata(expr, options) {
-        var ast;
-        var errors;
+    function jsonata(expr: string, options?: JsonataOptions): JsonataExpression {
+        var ast: AstNode;
+        var errors: JsonataError[] | undefined;
         try {
             ast = parser(expr, options && options.recover);
             errors = ast.errors;
             delete ast.errors;
-        } catch(err) {
+        } catch (err) {
             // insert error message into structure
-            populateMessage(err); // possible side-effects on `err`
+            populateMessage(err as JsonataError); // possible side-effects on `err`
             throw err;
         }
         var environment = createFrame(staticFrame);
 
         var timestamp = new Date(); // will be overridden on each call to evalute()
-        environment.bind('now', defineFunction(function(picture, timezone) {
+        environment.bind('now', defineFunction(function(picture: string | undefined, timezone: string | undefined): string | undefined {
             return datetime.fromMillis(timestamp.getTime(), picture, timezone);
         }, '<s?s?:s>'));
-        environment.bind('millis', defineFunction(function() {
+        environment.bind('millis', defineFunction(function(): number {
             return timestamp.getTime();
         }, '<:n>'));
 
         return {
-            evaluate: async function (input, bindings, callback) {
+            evaluate: async function (input: JsonataValue, bindings?: JsonataObject, callback?: (err: JsonataError | null, result?: JsonataValue) => void): Promise<JsonataValue> {
                 // throw if the expression compiled with syntax errors
                 if(typeof errors !== 'undefined') {
-                    var err = {
+                    var err: JsonataError = {
                         code: 'S0500',
                         position: 0
                     };
@@ -2156,11 +2219,11 @@ var jsonata = (function() {
                     throw err;
                 }
 
-                const exec_env = createFrame(environment);
+                const exec_env: ExecutionEnvironment = createFrame(environment) as ExecutionEnvironment;
 
                 // add any variable bindings may have been passed in
                 for (const v of utils.keys(bindings)) {
-                    exec_env.bind(v, bindings[v]);
+                    exec_env.bind(v, (bindings as JsonataObject)[v]);
                 }
 
                 // put the input document into the environment as the root object
@@ -2172,15 +2235,15 @@ var jsonata = (function() {
                 exec_env.timestamp = timestamp;
                 exec_env.options = options;
 
-                exec_env.createSequence = function() {
-                    var sequence = [];
+                exec_env.createSequence = function(): JsonataSequence {
+                    var sequence: JsonataSequence = [];
                     if (options && options.sequence) {
-                        sequence.push = function(...items) {
-                            if(sequence.length + items.length > options.sequence) {
+                        sequence.push = function(...items: JsonataValue[]): number {
+                            if(sequence.length + items.length > options!.sequence!) {
                                 throw {
                                     code: "D2015",
                                     stack: (new Error()).stack,
-                                    value: options.sequence
+                                    value: options!.sequence
                                 };
                             }
                             return Array.prototype.push.apply(sequence, items);
@@ -2197,32 +2260,32 @@ var jsonata = (function() {
                 // if the input is a JSON array, then wrap it in a singleton sequence so it gets treated as a single input
                 if(Array.isArray(input) && !isSequence(input)) {
                     input = exec_env.createSequence(input);
-                    input.outerWrapper = true;
+                    (input as JsonataSequence).outerWrapper = true;
                 }
 
                 if (options && (options.timeout || options.stack)) {
                     const time = Date.now();
-                    exec_env.guardrails = function() {
-                        if (options.stack > 0 && exec_env.depth > options.stack) {
+                    exec_env.guardrails = function(): void {
+                        if (options!.stack! > 0 && exec_env.depth > options!.stack!) {
                             // stack too deep
                             throw {
                                 code: 'D1011',
-                                value: options.stack,
+                                value: options!.stack,
                                 stack: (new Error()).stack
                             };
                         }
-                        if (options.timeout > 0 && Date.now() - time > options.timeout) {
+                        if (options!.timeout! > 0 && Date.now() - time > options!.timeout!) {
                             // expression has run for too long
                             throw {
                                 code: 'D1012',
-                                value: options.timeout,
+                                value: options!.timeout,
                                 stack: (new Error()).stack
                             };
                         }
     
                     }
                 } else {
-                    exec_env.guardrails = function() {};
+                    exec_env.guardrails = function(): void {};
                 }
                 exec_env.base = exec_env;
                 exec_env.depth = 0;
@@ -2233,7 +2296,7 @@ var jsonata = (function() {
                     exec_env.RegexEngine = RegExp;
                 }
 
-                var it;
+                var it: JsonataValue;
                 try {
                     it = await evaluate(ast, input, exec_env);
                     if (typeof callback === "function") {
@@ -2242,30 +2305,30 @@ var jsonata = (function() {
                     return it;
                 } catch (err) {
                     // insert error message into structure
-                    populateMessage(err); // possible side-effects on `err`
+                    populateMessage(err as JsonataError); // possible side-effects on `err`
                     throw err;
                 }
             },
-            assign: function (name, value) {
+            assign: function (name: string, value: JsonataValue): void {
                 environment.bind(name, value);
             },
-            registerFunction: function(name, implementation, signature) {
+            registerFunction: function(name: string, implementation: FunctionImplementation, signature?: string): void {
                 var func = defineFunction(implementation, signature);
                 environment.bind(name, func);
             },
-            ast: function() {
+            ast: function(): AstNode {
                 return ast;
             },
-            errors: function() {
+            errors: function(): JsonataError[] | undefined {
                 return errors;
             }
         };
     }
 
-    jsonata.parser = parser; // TODO remove this in a future release - use ast() instead
+    (jsonata as JsonataFactory).parser = parser; // TODO remove this in a future release - use ast() instead
 
-    return jsonata;
+    return jsonata as JsonataFactory;
 
 })();
 
-module.exports = jsonata;
+export = jsonata;
